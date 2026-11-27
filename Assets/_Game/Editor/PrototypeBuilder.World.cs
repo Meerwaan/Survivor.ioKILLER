@@ -204,6 +204,8 @@ namespace Survivor.EditorTools
                 mat.SetFloat("_Smoothness", 0.92f);
                 mat.SetColor("_RimColor", new Color(0.25f, 0.3f, 0.36f));
             });
+            NoOutline(wet);
+            var decorMat = artMats.decor ? artMats.decor : artMats.body;
 
             var items = new List<DecorItem>();
             foreach (var e in manifest.items)
@@ -218,7 +220,7 @@ namespace Survivor.EditorTools
                 go.AddComponent<MeshFilter>().sharedMesh = mf.sharedMesh;
                 var r = go.AddComponent<MeshRenderer>();
                 bool decal = e.kind == "decal";
-                r.sharedMaterial = e.name.Contains("Puddle") ? wet : artMats.body;
+                r.sharedMaterial = e.name.Contains("Puddle") ? wet : decorMat;
                 r.shadowCastingMode = decal ? ShadowCastingMode.Off : ShadowCastingMode.On;
                 r.receiveShadows = true;
                 r.lightProbeUsage = LightProbeUsage.Off;
@@ -275,6 +277,7 @@ namespace Survivor.EditorTools
                 mat.SetFloat("_EmissionStrength", 0.5f);
                 mat.SetFloat("_Ambient", 0.7f);
             });
+            NoOutline(far);
             foreach (var mf in model.GetComponentsInChildren<MeshFilter>(true))
             {
                 var go = new GameObject(mf.name);

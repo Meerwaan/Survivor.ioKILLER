@@ -13,7 +13,9 @@ namespace Survivor.EditorTools
     {
         const string AssetPath = "Assets/_Game/Resources/Live/LiveSetArt.asset";
         const string PiecesPath = "Assets/_Game/Art/Props/LiveSet.fbx";
-        const string PalettePath = "Assets/_Game/Art/Materials/M_Cordon.mat";
+        // The decor version of the palette (no outline pass, see Cordon/Character); M_Cordon when it doesn't exist yet.
+        const string PalettePath = "Assets/_Game/Art/Materials/M_CordonDecor.mat";
+        const string FallbackPalettePath = "Assets/_Game/Art/Materials/M_Cordon.mat";
 
         static LiveSetArtSetup() => EditorApplication.delayCall += () => Ensure(false);
 
@@ -25,6 +27,7 @@ namespace Survivor.EditorTools
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
             var pieces = AssetDatabase.LoadAssetAtPath<GameObject>(PiecesPath);
             var palette = AssetDatabase.LoadAssetAtPath<Material>(PalettePath);
+            if (!palette) palette = AssetDatabase.LoadAssetAtPath<Material>(FallbackPalettePath);
             var art = AssetDatabase.LoadAssetAtPath<LiveSetArt>(AssetPath);
             if (!art)
             {
@@ -39,7 +42,7 @@ namespace Survivor.EditorTools
                 EditorUtility.SetDirty(art);
                 AssetDatabase.SaveAssets();
             }
-            if (log) Debug.Log($"[SURVIS] Décor du plateau : {(pieces ? "LiveSet.fbx" : "LiveSet.fbx manquant")}, {(palette ? "M_Cordon" : "M_Cordon manquant")}.");
+            if (log) Debug.Log($"[SURVIS] Décor du plateau : {(pieces ? "LiveSet.fbx" : "LiveSet.fbx manquant")}, {(palette ? palette.name : "M_Cordon manquant")}.");
         }
     }
 }

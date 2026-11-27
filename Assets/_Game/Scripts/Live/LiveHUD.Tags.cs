@@ -11,7 +11,9 @@ namespace Survivor
     ///   message in a speech bubble: the candidate "speaks". 7 at most, the latest first;
     /// - the round's leader (MVP, gold) and the crowned one (gold pill, crown);
     /// - the ones whose viewer is tapping hard (Candidate.LikeHeat): a pink "x1,6" and a beating heart by the name, so a
-    ///   viewer finds themselves just by tapping, and sees what the taps buy. 4 at most, the hottest first.
+    ///   viewer finds themselves just by tapping, and sees what the taps buy. 4 at most, the hottest first;
+    /// - the latest K.O. (version 6): "lea_92 K.O." and a red bubble "ÉCRIS POUR TE RELEVER" (mint "DEBOUT DANS 6 s"
+    ///   once they wrote and wait for their comeback). 5 at most, falls of the last 25 s first.
     /// Moderation (<see cref="ChatFilter"/>), at display time: a blocked message shows no bubble (the name still lights
     /// up), an offensive name is masked everywhere, and each viewer waits <see cref="BubbleCooldown"/> seconds between two
     /// bubbles of their own words, so one spammer cannot hold a bubble forever. Lines the game itself puts in the bubble
@@ -19,8 +21,20 @@ namespace Survivor
     /// </summary>
     public partial class LiveHUD
     {
-        const int MaxSpotlit = 7, MaxLikeTags = 4;
-        const int MaxTags = MaxSpotlit + 2 + MaxLikeTags;
+        const int MaxSpotlit = 7, MaxLikeTags = 4, MaxDownTags = 5;
+        const int MaxTags = MaxSpotlit + 2 + MaxLikeTags + MaxDownTags;
+        /// <summary>A K.O. keeps its "ÉCRIS POUR TE RELEVER" tag this long after the fall (a waiting comeback keeps it longer).</summary>
+        const float DownTagSeconds = 25f;
+        const string KoCall = "ÉCRIS POUR TE RELEVER";
+        /// <summary>"DEBOUT DANS 6 s", built once (the tag compares texts by reference).</summary>
+        static readonly string[] ComebackLines = BuildComebackLines();
+
+        static string[] BuildComebackLines()
+        {
+            var lines = new string[(int)Candidate.ChatReviveCooldown + 2];
+            for (int i = 0; i < lines.Length; i++) lines[i] = $"DEBOUT DANS {Mathf.Max(1, i)} s";
+            return lines;
+        }
         const float BubbleSeconds = 4.5f, BubbleCooldown = 9f, BlockedCooldown = 3f;
         /// <summary>Tap heat above which the boost shows (LikeBoost 1.15 with the 2x ceiling).</summary>
         const float LikeShowHeat = 0.15f;
@@ -40,12 +54,14 @@ namespace Survivor
         class NameTag
         {
             public RectTransform root, namePill, bubblePill, bar, crown, heart;
-            public Image pill, rim, fill;
+            public Image pill, rim, fill, bubbleBg, tail;
             public Text name, bubble;
             /// <summary>The candidate this tag follows (null = free).</summary>
             public Candidate who;
             public string shownName, shownBubble;
             public int key = int.MinValue;
+            /// <summary>What the bubble says: 0 the viewer's chat, 1 "ÉCRIS POUR TE RELEVER" (red), 2 "DEBOUT DANS" (mint).</summary>
+            public int bubbleKind;
             public float spotUntil, height = NamePillHeight + 14f, halfWidth;
             public Vector2 at;
             public bool placed;
@@ -133,13 +149,14 @@ namespace Survivor
             // The speech bubble: white, dark words, two lines at most, a small tail pointing at the name.
             tag.bubblePill = UIKit.Rect("Bubble", tag.root);
             UIKit.Place(tag.bubblePill, UIKit.Bottom, new Vector2(0f, 14f + NamePillHeight + TailHeight), new Vector2(200f, BubbleOneLine));
-            Solid(tag.bubblePill, BubbleColor, 16f);
+            tag.bubbleBg = Solid(tag.bubblePill, BubbleColor, 16f);
             var tail = UIKit.Rect("Tail", tag.bubblePill);
             UIKit.Place(tail, UIKit.Bottom, new Vector2(0f, -TailHeight + 1f), new Vector2(26f, TailHeight));
             tail.localRotation = Quaternion.Euler(0f, 0f, 180f);
             tail.pivot = UIKit.Center;
             tail.anchoredPosition = new Vector2(0f, -TailHeight * 0.5f + 1f);
-            UIKit.Image(tail, BubbleColor, UIKit.Triangle).raycastTarget = false;
+            tag.tail = UIKit.Image(tail, BubbleColor, UIKit.Triangle);
+            tag.tail.raycastTarget = false;
             tag.bubble = Txt(tag.bubblePill, "", UIKit.BodyBold, 33, GoldInk, TextAnchor.MiddleCenter, false, false);
             UIKit.Stretch(tag.bubble.rectTransform);
             tag.bubble.rectTransform.offsetMin = new Vector2(16f, 4f);
@@ -187,6 +204,7 @@ namespace Survivor
             if (!leader || leader.Viewer == null) leader = null;
             if (leader && !shown.Contains(leader)) shown.Add(leader);
             AddTappers();
+            AddDowned(time);
 
             // A candidate keeps the tag it already has: its text is not rebuilt each time someone else writes.
             foreach (var tag in tags)
@@ -207,7 +225,7 @@ namespace Survivor
             foreach (var tag in tags)
             {
                 var c = tag.who;
-                if (!c || !Project(c.Position + Vector3.up * 2.3f, out Vector2 at))
+                if (!c || !Project(c.Position + Vector3.up * (c.Down ? 1.5f : 2.3f), out Vector2 at))
                 {
                     SetActive(tag.root, false);
                     continue;
@@ -240,12 +258,21 @@ namespace Survivor
                     tag.heart.localScale = new Vector3(beat, beat, 1f);
                 }
 
-                string say = spot && !down ? BubbleText(c, time) : null;
+                // K.O.: the call to write (or the comeback's countdown) instead of the chat bubble.
+                int kind = 0;
+                string say;
+                if (down)
+                {
+                    kind = c.ChatRevivePending ? 2 : 1;
+                    say = kind == 2 ? ComebackLines[Mathf.Clamp(Mathf.CeilToInt(c.ChatReviveIn), 1, ComebackLines.Length - 1)] : KoCall;
+                }
+                else say = spot ? BubbleText(c, time) : null;
                 bool bubble = say != null;
                 SetActive(tag.bubblePill, bubble);
-                if (bubble && !ReferenceEquals(tag.shownBubble, say))
+                if (bubble && (!ReferenceEquals(tag.shownBubble, say) || tag.bubbleKind != kind))
                 {
                     tag.shownBubble = say;
+                    if (tag.bubbleKind != kind) ColorBubble(tag, kind);
                     FitBubble(tag, say);
                 }
                 tag.height = 14f + NamePillHeight + (bubble ? TailHeight + tag.bubblePill.sizeDelta.y : 0f);
@@ -361,7 +388,7 @@ namespace Survivor
         void RedrawTag(NameTag tag, Candidate c, bool down, bool isCrowned, bool lead, bool spot, int level, int tier, int buff, int boost)
         {
             string name = Plain(Short(SafeName(c.Viewer), 16));
-            if (down) tag.name.text = name + "  K.O.";
+            if (down) tag.name.text = name + "  <color=#" + Hex(Danger) + ">K.O.</color>";
             else
             {
                 sb.Clear();
@@ -383,14 +410,45 @@ namespace Survivor
             bool likeOnly = boost > 0 && !spot && !isCrowned && !lead;
             tag.name.color = down ? Caption : isCrowned || lead ? BrandGold : ViewerColor(c.Viewer);
             tag.pill.color = isCrowned ? CrownPillColor : likeOnly ? LikePillColor : PillColor;
-            tag.rim.enabled = isCrowned || boost > 0;
-            tag.rim.color = isCrowned ? BrandGold : LikeColor;
+            tag.rim.enabled = isCrowned || boost > 0 || down;
+            tag.rim.color = down ? Danger : isCrowned ? BrandGold : LikeColor;
             SetActive(tag.crown, isCrowned);
             SetActive(tag.heart, boost > 0);
             float left = isCrowned ? 50f : 16f, right = boost > 0 ? 48f : 16f;
             tag.name.rectTransform.offsetMin = new Vector2(left, 0f);
             tag.name.rectTransform.offsetMax = new Vector2(-right, 0f);
             FitPill(tag.namePill, tag.name, left + right, 520f);
+        }
+
+        /// <summary>
+        /// The latest K.O. get a tag too (not already named), up to <see cref="MaxDownTags"/>: the falls of the last
+        /// <see cref="DownTagSeconds"/> s, the newest first, and anyone whose comeback is on its way.
+        /// </summary>
+        void AddDowned(float time)
+        {
+            for (int k = 0; k < MaxDownTags; k++)
+            {
+                Candidate best = null;
+                foreach (var c in Candidate.All)
+                {
+                    if (!c || c.Viewer == null || !c.Down || shown.Contains(c)) continue;
+                    if (!c.ChatRevivePending && time - c.DownSince > DownTagSeconds) continue;
+                    if (!best || c.DownSince > best.DownSince) best = c;
+                }
+                if (!best) return;
+                shown.Add(best);
+            }
+        }
+
+        /// <summary>The bubble's colors: white for the viewer's words, red for the call to write, mint for a comeback on its way.</summary>
+        static void ColorBubble(NameTag tag, int kind)
+        {
+            tag.bubbleKind = kind;
+            Color bg = kind == 1 ? Danger : kind == 2 ? Mint : BubbleColor;
+            tag.bubbleBg.color = bg;
+            tag.tail.color = bg;
+            tag.bubble.color = kind == 1 ? Color.white : GoldInk;
+            tag.bubble.font = kind == 0 ? UIKit.BodyBold : UIKit.Display;
         }
 
         /// <summary>One line when it fits, else two (cut beyond): the bubble grows with the message, never past 540.</summary>

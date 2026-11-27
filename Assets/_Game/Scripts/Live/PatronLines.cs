@@ -140,6 +140,35 @@ namespace Survivor
             "La couronne te va bien, @{0}. Elle ira mieux au suivant.",
         };
 
+        // ---------- Version 6: the chat makes the win (LiveRound picks from these) ----------
+
+        /// <summary>A K.O. candidate is back up because its viewer wrote in the chat.</summary>
+        public static readonly string[] Comeback =
+        {
+            "@{0} se relève ? Personne ne l'a autorisé.",
+            "Qui a ranimé @{0} ? Ah, son public. Évidemment.",
+            "@{0} est de retour. Le Patron note.",
+            "Debout, @{0} ? Le chat t'aime trop.",
+        };
+
+        /// <summary>The whole chat is K.O. (they have a few seconds to write).</summary>
+        public static readonly string[] AllDown =
+        {
+            "Tout le monde à terre. Magnifique audience.",
+            "Plus personne debout ? Le chat dort ?",
+            "Silence dans le chat. Le Patron adore le silence.",
+        };
+
+        /// <summary>The forecast says he gets away: he rubs it in (the chat must tap and write).</summary>
+        public static readonly string[] Winning =
+        {
+            "Pas de likes ? Le Patron s'en sort.",
+            "Le chat regarde. Le Patron gagne.",
+            "Tapotez, tapotez... ou pas. Merci.",
+            "À ce rythme, je rentre dîner.",
+            "Le public dort ? Parfait pour moi.",
+        };
+
         public static string Pick(string[] lines) => lines[Random.Range(0, lines.Length)];
 
         /// <summary>A line naming a viewer: the name is moderated first (an offensive one shows masked, "f***").</summary>

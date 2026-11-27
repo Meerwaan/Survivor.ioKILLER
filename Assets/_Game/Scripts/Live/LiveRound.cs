@@ -14,14 +14,17 @@ namespace Survivor
     /// the arena, kill him before the clock runs out) -> COUPEZ (10 s: result, then the recap the HUD draws from
     /// <see cref="Recap"/>).
     ///
-    /// The threat is kept visible: the stream aims for a number of enemies on stage (13 -> 30 for 16 candidates), and
-    /// their health follows the damage the chat really deals (boosts divided out), so each one takes a few seconds of
+    /// The threat is kept visible and in proportion to the chat: the stream aims for a number of enemies on stage per
+    /// candidate standing (0.8 -> 1.9 each, 3 at least), the hordes and the Patron's attacks follow the crowd too, and the
+    /// enemies' health follows the damage the chat really deals (boosts divided out), so each one takes a few seconds of
     /// fire instead of dying as it arrives. The candidates' weapons only aim at what the viewers can see (LiveArena.OnStage).
     ///
-    /// The Patron's health comes from the same measure (what one candidate deals per second x what that becomes on him,
-    /// learnt fight after fight) x the candidates standing x the fight length wanted, x a toughness that rises a little
-    /// after a chat win and drops after a loss: the chat wins about two rounds in three, from the first round on.
-    /// A chat win also raises the Patron's level by one (record of the night), a loss lowers it.
+    /// Version 6 (Docs/ModeLive.md 17): THE CHAT MAKES THE WIN. The Patron is measured a few seconds after his landing
+    /// (the chat's own damage, boosts divided out), then armored so that this unboosted chat would need 1.25x the time
+    /// left (+0.04 per level): a chat that only watches loses. What wins is what the viewers do: likes (tap boost, the
+    /// audimat), comments (a K.O. candidate gets back up when its viewer writes, a standing one heals), gifts (boosts and
+    /// spectacles, 25 % of his health at most). The HUD shows the forecast ("À CE RYTHME : IL TOMBE / IL S'EN SORT").
+    /// No hidden rubber band any more: a chat win raises the Patron's level by one (record of the night), a loss lowers it.
     /// The RunDirector is off in the live mode: this class spawns, with the director's enemies. Kills are credited to the
     /// candidate whose weapon made them (Combat.KilledBy), the round's MVP wears the crown in the next one, and the
     /// profiles are updated every round.
@@ -47,15 +50,25 @@ namespace Survivor
         [Tooltip("When viewers wait for a spot, candidates whose viewer did nothing (comment, like, gift) for this long " +
                  "give theirs up at the next inscriptions. Their next comment brings them back.")]
         public float idleSeconds = 120f;
+        [Tooltip("Seconds the chat gets to write when the whole chat is K.O. (a comment then brings its candidate back at " +
+                 "once, without the usual wait) before the Patron wins.")]
+        public float allDownGrace = 7f;
 
         [Header("Le show : la menace")]
-        [Tooltip("Enemies on stage the stream aims for at the start of the show, for 16 candidates (fewer candidates, " +
-                 "fewer enemies; 24 candidates about 30 % more).")]
+        [Tooltip("Enemies on stage the stream aims for at the start of the show, for 16 candidates standing: in proportion " +
+                 "to the candidates standing (2 candidates = 1/8 of it), never fewer than aliveFloor.")]
         public float aliveStart = 13f;
         [Tooltip("Enemies on stage the stream aims for at the end of the show (same scaling).")]
         public float aliveEnd = 30f;
         [Tooltip("Enemies on stage during the Patron's fight (his adds), same scaling.")]
         public float alivePatron = 9f;
+        [Tooltip("Fewest enemies the stream keeps on stage whatever the crowd: the screen is never empty.")]
+        public float aliveFloor = 3f;
+        [Tooltip("Horde bodies per candidate standing (+5 % per Patron level), 4 at least, 48 at most.")]
+        public float hordePerCandidate = 1.9f;
+        [Tooltip("The Patron's attacks (and the show's drone strikes) come every attackEvery x sqrt(this / candidates " +
+                 "standing), between x0.85 and x2.2: two candidates are not hit by the barrage 24 share.")]
+        public float attackCrowd = 12f;
         [Tooltip("Seconds an enemy should hold under its share of the chat's fire: its health is set from the damage the " +
                  "chat really deals per second (boosts divided out) x this / the enemies on stage. Higher = tougher crowds.")]
         public float enemyLifeSeconds = 6f;
@@ -106,13 +119,14 @@ namespace Survivor
         public float patronSpeed = 1.2f;
         [Tooltip("Meters he falls from when he arrives (the helicopter drops him): untouchable while falling.")]
         public float patronDropHeight = 20f;
-        [Tooltip("Seconds the chat needs to bring him down at level 1 when nobody falls and nobody is boosted (the phase " +
-                 "lasts 45 s): the falls, the likes and the gifts decide.")]
-        public float patronFightSeconds = 38f;
-        [Tooltip("Extra seconds per Patron level (he also hits harder per level).")]
-        public float patronFightSecondsPerLevel = 0.5f;
-        [Tooltip("Longest fight he is ever sized for, whatever the level and the toughness.")]
-        public float patronFightSecondsMax = 50f;
+        [Tooltip("Version 6, the heart of it: once measured, his health lasts THIS x the time left against the chat's own " +
+                 "damage (nobody boosted, nobody falling). Above 1, a chat that only watches loses; the likes, the comments " +
+                 "(comebacks, heals) and the gifts are what bring him down.")]
+        public float patronHardness = 1.25f;
+        [Tooltip("More per Patron level (the visible progression: +1 level per chat win, -1 per loss).")]
+        public float patronHardnessPerLevel = 0.04f;
+        [Tooltip("Never more than this, whatever the level.")]
+        public float patronHardnessMax = 1.7f;
         [Tooltip("First guess of (damage per second on the Patron) / (damage per second on the show's enemies) for one " +
                  "candidate (he is one target, the adds pull some of the fire). Learnt after every fight.")]
         public float patronShowRatio = 0.4f;
@@ -126,16 +140,17 @@ namespace Survivor
         public float patronCalibrateSeconds = 4f;
         [Tooltip("x damage he takes while being measured.")]
         public float patronCalibrateArmor = 0.2f;
+        [Tooltip("Extra measuring seconds for a small crowd (this / the candidates standing, the window 8 s at most): the " +
+                 "fire of one or two candidates is noisy. With so few, the measure is also blended with what one candidate " +
+                 "dealt in the previous fights.")]
+        public float patronCalibrateSmallCrowd = 4f;
         [Tooltip("A show enemy is sized from this share of one candidate's damage per second on the Patron (one big " +
                  "target everyone reaches; in the show the fire is spread and the ranges are short).")]
         public float enemyPotentialShare = 0.8f;
         [Tooltip("Before the first Patron was measured: one candidate's damage per second on a single target (guess).")]
         public float firstPotentialGuess = 250f;
-        [Tooltip("Toughness x (1 + this) after a chat win (less when likes and gifts won it)...")]
-        public float toughnessUp = 0.1f;
-        [Tooltip("... and x (1 - this) after a Patron win: the chat wins about two rounds in three.")]
-        public float toughnessDown = 0.18f;
-        [Tooltip("Seconds between the Patron's special attacks in his phase at level 1 (2 % fewer per level, 2.8 s at least). The AI; the admin plays them by hand.")]
+        [Tooltip("Seconds between the Patron's special attacks in his phase at level 1 and 12 candidates (2 % fewer per " +
+                 "level, 2.8 s at least; longer for fewer candidates: attackCrowd). The AI; the admin plays them by hand.")]
         public float attackEvery = 4.5f;
         [Tooltip("Seconds between drone strikes during the show.")]
         public float showStrikeEvery = 13f;
@@ -166,8 +181,42 @@ namespace Survivor
         /// <summary>Most kills this round so far (the HUD always names them).</summary>
         public Candidate Leader { get; private set; }
 
-        /// <summary>Hidden difficulty of the Patron (1 = the fight lasts <see cref="patronFightSeconds"/>): wins raise it, losses lower it.</summary>
-        public float PatronToughness => toughness;
+        /// <summary>
+        /// How hard the Patron is right now: x the time left the chat's own (unboosted) damage needs to bring him down.
+        /// From his level only (version 6: no hidden rubber band); kept under its old name for older readers.
+        /// </summary>
+        public float PatronToughness => PatronHardness;
+        public float PatronHardness => Mathf.Min(patronHardnessMax, patronHardness + patronHardnessPerLevel * (PatronLevel - 1));
+
+        // ---------- The stakes on screen (version 6) — read by LiveHUD ----------
+
+        /// <summary>Damage per second the Patron really takes right now (everything: likes, gifts, after his armor), smoothed over ~3 s.</summary>
+        public float PatronDpsNow => patronDpsNow;
+        /// <summary>He is being measured (the first seconds after his landing): no forecast yet.</summary>
+        public bool PatronMeasuring => Phase == LivePhase.Patron && PatronAlive && !patronCalibrated;
+        /// <summary>
+        /// The live forecast: seconds he needs to fall at the chat's current pace / seconds left. Below 1 he falls in
+        /// time, above 1 he gets away. 99 before his measure or while nobody hurts him.
+        /// </summary>
+        public float PatronOutlook { get; private set; } = 99f;
+        /// <summary>The whole chat is K.O.: a comment brings a candidate back at once, else the Patron wins in <see cref="AllDownLeft"/> s.</summary>
+        public bool AllDown => allDownAt >= 0f;
+        public float AllDownLeft => allDownAt >= 0f ? Mathf.Max(0f, allDownAt + allDownGrace - phaseTime) : 0f;
+        /// <summary>This round: falls, candidates brought back by their viewer's comment, heals from comments.</summary>
+        public int RoundFalls { get; private set; }
+        public int RoundChatRevives { get; private set; }
+        public int RoundChatHeals { get; private set; }
+        /// <summary>Candidates K.O. right now.</summary>
+        public int DownCount
+        {
+            get
+            {
+                int n = 0;
+                foreach (var c in Candidate.All)
+                    if (c && c.Down) n++;
+                return n;
+            }
+        }
         /// <summary>The chat's damage per second on the enemies right now, boosts divided out (smoothed).</summary>
         public float ChatDps => chatDps;
         /// <summary>Enemies alive right now, the Patron and the props left out.</summary>
@@ -285,16 +334,23 @@ namespace Survivor
         float patronPhaseDps, patronShowDps;
         /// <summary>Learnt (damage per second on him) / (damage per second on the show's enemies), per candidate. -1 = not yet.</summary>
         float patronRatio = -1f;
-        float toughness = 1f;
         /// <summary>The chat's own damage on the Patron this fight, boosts divided out (calibration) and raw (boost share).</summary>
         float patronDamage, patronRawDamage, standingSeconds;
         /// <summary>
-        /// The Patron's measuring window (phase time it starts, -1 = none): the chat's unboosted damage on him before his
-        /// armor, then his armor is set once (<see cref="CalibratePatron"/>). The show's damage cannot size him: it only
-        /// counts what the enemies on stage could absorb, far below what the chat can really deal.
+        /// The Patron's measuring window (phase time it starts, -1 = none; its length): the chat's unboosted damage on him
+        /// before his armor (and the same with the boosts, for the first forecast), the candidates standing meanwhile, then
+        /// his armor is set once (<see cref="CalibratePatron"/>). The show's damage cannot size him: it only counts what the
+        /// enemies on stage could absorb, far below what the chat can really deal.
         /// </summary>
-        float calibrateStart = -1f, calibrateRaw;
+        float calibrateStart = -1f, calibrateWindow, calibrateRaw, calibrateBoosted, calibrateStanding;
         bool patronCalibrated;
+        /// <summary>The forecast's measure: damage he took (all of it) since the last sample, and the smoothed rate.</summary>
+        float patronHitBucket, patronHitClock, patronDpsNow, patronHpAtEnd = -1f, nextStakeLine;
+        /// <summary>Phase time the whole chat went down (-1 = somebody stands).</summary>
+        float allDownAt = -1f;
+        /// <summary>The level and hardness of the round that just ended (the console line).</summary>
+        int playedLevel = 1;
+        float playedHardness = 1f;
         /// <summary>One candidate's unboosted damage per second on a single target, measured on the Patron (0 = not yet).</summary>
         float potentialDps;
         /// <summary>The last one to fall in this round: "DERNIER DEBOUT" when nobody stands at the end.</summary>
@@ -332,6 +388,7 @@ namespace Survivor
             Combat.KilledBy += OnKilledBy;
             Enemy.DamagedBy += OnDamagedBy;
             Candidate.Fell += OnFell;
+            Candidate.ChatRevived += OnChatRevived;
             LiveEvents.Joined += OnJoined;
             LiveEvents.Commented += OnCommented;
             LiveEvents.Gifted += OnGifted;
@@ -342,6 +399,7 @@ namespace Survivor
             Combat.KilledBy -= OnKilledBy;
             Enemy.DamagedBy -= OnDamagedBy;
             Candidate.Fell -= OnFell;
+            Candidate.ChatRevived -= OnChatRevived;
             LiveEvents.Joined -= OnJoined;
             LiveEvents.Commented -= OnCommented;
             LiveEvents.Gifted -= OnGifted;
@@ -385,14 +443,21 @@ namespace Survivor
 
         float EnemyDamage => (1f + 0.06f * (PatronLevel - 1)) * (1f + 0.04f * (AverageLevel - 1f));
 
-        /// <summary>More candidates, more enemies on stage (not tougher ones): 1 for 16 standing.</summary>
-        float CrowdAlive => Mathf.Clamp(0.4f + 0.0375f * Standing, 0.5f, 1.3f);
-        float AliveTarget(float forSixteen) => forSixteen * CrowdAlive;
+        /// <summary>
+        /// Enemies on stage in proportion to the candidates standing (the targets are written for 16): the pressure on
+        /// each candidate is about the same for 2 or 24, with a small floor so the screen is never empty.
+        /// </summary>
+        float AliveTarget(float forSixteen) => Mathf.Max(aliveFloor, forSixteen / 16f * Mathf.Min(Standing, 24));
         float ShowAliveTarget => AliveTarget(Mathf.Lerp(aliveStart, aliveEnd, ShowProgress));
 
-        /// <summary>The fight length the Patron is sized for: his level, then the toughness the results set.</summary>
-        float PatronFightSeconds => Mathf.Min(patronFightSecondsMax, (patronFightSeconds + patronFightSecondsPerLevel * (PatronLevel - 1)) * toughness);
-        float AttackEvery => Mathf.Max(2.8f, attackEvery * (1f - 0.02f * (PatronLevel - 1)));
+        /// <summary>
+        /// x the seconds between the Patron's attacks (and the show's drones): sqrt(12 / standing), x0.85 to x2.2. One drone
+        /// strike hits one or two candidates: 2 candidates get one every ~10 s, 24 one every ~4 s.
+        /// </summary>
+        float CrowdAttackScale => Mathf.Clamp(Mathf.Sqrt(attackCrowd / Mathf.Max(1, Standing)), 0.85f, 2.2f);
+        float AttackEvery => Mathf.Max(2.8f, attackEvery * (1f - 0.02f * (PatronLevel - 1))) * CrowdAttackScale;
+        /// <summary>x the Patron's own hits (his body, his rings): a lone candidate is not one-shot by what 24 share.</summary>
+        float PatronCrowdDamage => Mathf.Clamp(0.55f + Standing / 20f, 0.6f, 1f);
 
         /// <summary>Average level of the candidates standing (1 when nobody stands).</summary>
         public float AverageLevel
@@ -456,13 +521,13 @@ namespace Survivor
 
                 case LivePhase.Show:
                     UpdateShow(dt);
-                    if (Standing == 0 && phaseTime > 2f) EndRound(false);
+                    if (phaseTime > 2f && AllDownLost()) EndRound(false);
                     else if (TimeLeft <= 0f) BeginPatron();
                     break;
 
                 case LivePhase.Patron:
                     if (!PatronAlive) EndRound(true);
-                    else if (TimeLeft <= 0f || Standing == 0) EndRound(false);
+                    else if (TimeLeft <= 0f || AllDownLost()) EndRound(false);
                     else UpdatePatron(dt);
                     break;
 
@@ -477,7 +542,30 @@ namespace Survivor
             Phase = phase;
             TimeLeft = duration;
             phaseTime = 0f;
+            allDownAt = -1f;
             PhaseChanged?.Invoke(phase);
+        }
+
+        /// <summary>
+        /// Nobody stands: the chat gets <see cref="allDownGrace"/> seconds to write (a comment then brings its candidate
+        /// back at once), with a red banner. True once they are over and still nobody stands: the Patron wins.
+        /// </summary>
+        bool AllDownLost()
+        {
+            if (Total == 0) return true;
+            if (Standing > 0)
+            {
+                allDownAt = -1f;
+                return false;
+            }
+            if (allDownAt < 0f)
+            {
+                allDownAt = phaseTime;
+                Announce("TOUT LE CHAT EST K.O. !", UIKit.Blood, $"ÉCRIVEZ DANS LE CHAT POUR VOUS RELEVER · {Mathf.RoundToInt(allDownGrace)} s", 3f);
+                Say(PatronLines.Pick(PatronLines.AllDown));
+                SFX.Play(SfxId.Alert, 0.9f, 0.8f);
+            }
+            return phaseTime - allDownAt >= allDownGrace;
         }
 
         void BeginInscriptions()
@@ -501,6 +589,9 @@ namespace Survivor
                 if (c) c.ResetForRound(LiveArena.HomeSpot(i++, count));
             Leader = null;
             lastFallen = null;
+            RoundFalls = RoundChatRevives = RoundChatHeals = 0;
+            PatronOutlook = 99f;
+            patronDpsNow = 0f;
             RefreshBoard();
 
             Announce($"MANCHE {Round}", UIKit.Gold, "INSCRIPTIONS · ÉCRIS POUR JOUER", 2.5f);
@@ -518,7 +609,7 @@ namespace Survivor
             startDps = Mathf.Max(1f, firstDpsGuess * Mathf.Max(1, Standing));
             chatDps = startDps;
             dmgBucket = dmgClock = 0f;
-            Announce("QUE LE SHOW COMMENCE !", UIKit.Ink, "", 1.8f);
+            Announce("QUE LE SHOW COMMENCE !", UIKit.Ink, "K.O. ? ÉCRIS DANS LE CHAT POUR TE RELEVER", 2.2f);
             Say(PatronLines.Pick(PatronLines.ShowStart));
             SFX.Play(SfxId.Alert, 0.8f, 0.9f);
             // The Patron names the crowned one a moment later (his first line stays readable).
@@ -538,7 +629,7 @@ namespace Survivor
             SetPhase(LivePhase.Patron, patronTime);
             nextAttack = 3.5f;
             SpawnPatron();
-            Announce("LE PATRON ARRIVE", UIKit.Gold, "FAITES-LE TOMBER AVANT LA FIN DU CHRONO", 2.5f);
+            Announce("LE PATRON ARRIVE", UIKit.Gold, "SANS VOS LIKES ET VOS MESSAGES, IL GAGNE !", 2.5f);
             Say(PatronLines.Pick(PatronLines.Arrives));
             SFX.Play(SfxId.BossRoar);
             SFX.Play(SfxId.Horde, 0.5f, 0.8f);
@@ -561,19 +652,11 @@ namespace Survivor
                 float next = Mathf.Lerp(ratio, measured, patronLearnRate);
                 patronRatio = Mathf.Clamp(Mathf.Clamp(next, ratio * 0.4f, ratio * 2.5f), 0.03f, 5f);
             }
-            // The toughness: a chat win makes the next Patron a bit longer to kill (less so when likes and gifts won it:
-            // they must never make him tougher), a loss makes him shorter. Equilibrium: about two chat wins in three.
-            if (fought)
-            {
-                if (chatWon)
-                {
-                    float boosted = patronRawDamage > 0f ? Mathf.Clamp01(1f - patronDamage / patronRawDamage) : 0f;
-                    toughness *= 1f + toughnessUp * Mathf.Clamp(1f - boosted, 0.3f, 1f);
-                }
-                else toughness *= 1f - toughnessDown;
-                toughness = Mathf.Clamp(toughness, 0.6f, 1.6f);
-            }
-
+            // Version 6: no hidden toughness any more (it made the chat win two rounds in three whatever it did). The
+            // only thing a result changes is the Patron's visible level, below.
+            patronHpAtEnd = fought && PatronAlive ? Patron.HealthFraction : fought ? 0f : -1f;
+            playedLevel = PatronLevel;
+            playedHardness = PatronHardness;
             int oldRecord = RecordLevel;
             if (chatWon)
             {
@@ -672,12 +755,21 @@ namespace Survivor
         /// <summary>One console line per round: what the self-tuning settled on (to read while testing, and to copy into the defaults).</summary>
         void LogTuning(bool chatWon, bool fought)
         {
-            var sb = new System.Text.StringBuilder(160);
-            sb.Append("[SURVIS] manche ").Append(Round).Append(chatWon ? " : chat" : " : patron");
-            if (fought) sb.Append(" | patron ").Append(Mathf.RoundToInt(patronTime - TimeLeft)).Append(" s, debout ")
-                .Append(Mathf.RoundToInt(standingSeconds / Mathf.Max(1f, patronTime - TimeLeft))).Append(" en moyenne");
-            sb.Append(" | ratio ").Append((patronRatio > 0f ? patronRatio : patronShowRatio).ToString("0.00"))
-              .Append(" | dureté ").Append(toughness.ToString("0.00"))
+            var sb = new System.Text.StringBuilder(200);
+            sb.Append("[SURVIS] manche ").Append(Round).Append(chatWon ? " : chat" : " : patron")
+              .Append(" (niv ").Append(playedLevel).Append(')');
+            if (fought)
+            {
+                float fight = patronTime - TimeLeft;
+                sb.Append(" | patron ").Append(Mathf.RoundToInt(fight)).Append(" s, PV restants ")
+                  .Append(Mathf.RoundToInt(Mathf.Max(0f, patronHpAtEnd) * 100f)).Append(" %, debout ")
+                  .Append((standingSeconds / Mathf.Max(1f, fight)).ToString("0.0")).Append(" en moyenne");
+            }
+            else sb.Append(" | perdu pendant le show (").Append(Mathf.RoundToInt(phaseTime)).Append(" s)");
+            sb.Append(" | candidats ").Append(Total).Append(" | K.O. ").Append(RoundFalls)
+              .Append(", relevés par le chat ").Append(RoundChatRevives).Append(", soins ").Append(RoundChatHeals)
+              .Append(" | ratio ").Append((patronRatio > 0f ? patronRatio : patronShowRatio).ToString("0.00"))
+              .Append(" | dureté ").Append(playedHardness.ToString("0.00"))
               .Append(" | dps/candidat ").Append(Mathf.RoundToInt(fought ? patronShowDps : chatDps / Mathf.Max(1, Standing)))
               .Append(" | familles");
             for (int f = 0; f < familyBalance.Length && f < Candidate.Families.Length; f++)
@@ -800,21 +892,26 @@ namespace Survivor
 
             if (!ManualPatron && phaseTime >= nextAttack)
             {
-                nextAttack = phaseTime + showStrikeEvery * Random.Range(0.8f, 1.2f);
+                nextAttack = phaseTime + showStrikeEvery * CrowdAttackScale * Random.Range(0.8f, 1.2f);
                 DroneStrike();
             }
         }
 
         void UpdatePatron(float dt)
         {
-            standingSeconds += Standing * dt;
+            int standing = Standing;
+            standingSeconds += standing * dt;
             Feed(AliveTarget(alivePatron), dt); // a thin stream: the Patron is the show now
 
             // His zone (in the band, never under the HUD nor under TikTok's comments): refreshed, the camera may move.
             Patron.SetLeash(LiveArena.PatronBounds);
 
-            if (!patronCalibrated && calibrateStart >= 0f && phaseTime >= calibrateStart + patronCalibrateSeconds)
-                CalibratePatron();
+            if (!patronCalibrated && calibrateStart >= 0f && phaseTime >= calibrateStart)
+            {
+                calibrateStanding += standing * dt;
+                if (phaseTime >= calibrateStart + calibrateWindow) CalibratePatron();
+            }
+            UpdateForecast(dt);
 
             // Half his health: he calls his guards.
             if (!patronGuards && Patron.HealthFraction <= 0.5f)
@@ -837,27 +934,72 @@ namespace Survivor
         }
 
         /// <summary>
-        /// End of the measuring window: the chat's unboosted damage per second on him is known, so his armor is set once
-        /// for the health he has left to last until <see cref="PatronFightSeconds"/>. Falls (less damage), likes and
-        /// gifts (boosts are not in the measure) then decide who wins. Also teaches the show what a candidate can deal.
+        /// End of the measuring window: the chat's own damage per second on him (boosts divided out) is known, so his
+        /// armor is set once: what he has left lasts <see cref="PatronHardness"/> x the time left against that damage
+        /// (1.25 at level 1). Above 1 on purpose: a chat that only watches loses; the likes (boosts, the audimat), the
+        /// comments (comebacks, heals) and the gifts after that decide. Falls slow him down. A small crowd's measure is
+        /// noisy (a shotgun's bursts, the adds pulling the fire): blended with what one candidate dealt in the previous
+        /// fights. Also teaches the show what a candidate can deal.
         /// </summary>
         void CalibratePatron()
         {
             patronCalibrated = true;
             if (!PatronAlive) return;
-            float dps = calibrateRaw / Mathf.Max(0.5f, patronCalibrateSeconds);
+            float window = Mathf.Max(0.5f, phaseTime - calibrateStart);
+            float measured = calibrateRaw / window;
+            float crowd = Mathf.Max(0.5f, calibrateStanding / window);
+            float prior = potentialDps * crowd;
+            float dps = measured;
+            if (prior > 0f) dps = measured > 0f ? Mathf.Lerp(prior, measured, crowd / (crowd + 1f)) : prior;
             if (dps <= 0f)
             {
                 Patron.DamageTakenMult = 1f;
                 return;
             }
-            float perCandidate = dps / Mathf.Max(1, Standing);
-            potentialDps = potentialDps > 0f ? Mathf.Lerp(potentialDps, perCandidate, 0.7f) : perCandidate;
+            if (measured > 0f)
+            {
+                float perCandidate = measured / crowd;
+                potentialDps = potentialDps > 0f ? Mathf.Lerp(potentialDps, perCandidate, 0.7f * crowd / (crowd + 1f)) : perCandidate;
+            }
             float left = Patron.HealthFraction * Patron.MaxHealth;
-            float wanted = Mathf.Max(5f, PatronFightSeconds - phaseTime);
-            Patron.DamageTakenMult = Mathf.Clamp(left / (dps * wanted), 0.01f, 10f);
-            Debug.Log($"[SURVIS] Patron mesuré : {dps:0} dégâts/s (hors boosts, {perCandidate:0} par candidat), " +
-                      $"armure x{Patron.DamageTakenMult:0.00} pour {wanted:0} s de combat.");
+            float timeLeft = Mathf.Max(5f, TimeLeft);
+            float hardness = PatronHardness;
+            Patron.DamageTakenMult = Mathf.Clamp(left / (dps * timeLeft * hardness), 0.01f, 10f);
+            // The forecast starts right away from the same measure: the chat's pace with the boosts it had meanwhile.
+            float boosted = calibrateRaw > 0f ? Mathf.Clamp(calibrateBoosted / calibrateRaw, 1f, 8f) : 1f;
+            patronDpsNow = left / (timeLeft * hardness) * boosted;
+            patronHitBucket = patronHitClock = 0f;
+            PatronOutlook = hardness / boosted;
+            Debug.Log($"[SURVIS] Patron mesuré : {measured:0} dégâts/s hors boosts sur {window:0.0} s ({crowd:0.0} debout, " +
+                      $"{measured / crowd:0} par candidat{(prior > 0f ? $", gardé {dps:0}" : "")}), boosts x{boosted:0.00}, " +
+                      $"armure x{Patron.DamageTakenMult:0.00} : sans boost il lui faudrait {hardness:0.00} x {timeLeft:0} s.");
+        }
+
+        /// <summary>
+        /// The forecast the HUD shows under his bar: the damage he really takes (smoothed over ~3 s: likes, gifts, falls
+        /// all in it) against what he has left and the clock. Now and then he gloats when the chat is losing.
+        /// </summary>
+        void UpdateForecast(float dt)
+        {
+            patronHitClock += dt;
+            if (patronHitClock >= 0.25f)
+            {
+                float instant = patronHitBucket / patronHitClock;
+                patronDpsNow += (instant - patronDpsNow) * (1f - Mathf.Exp(-patronHitClock / 3f));
+                patronHitBucket = patronHitClock = 0f;
+            }
+            if (!patronCalibrated)
+            {
+                PatronOutlook = 99f;
+                return;
+            }
+            float left = Patron.HealthFraction * Patron.MaxHealth;
+            PatronOutlook = patronDpsNow > 0.01f ? Mathf.Min(99f, left / patronDpsNow / Mathf.Max(0.5f, TimeLeft)) : 99f;
+            if (PatronOutlook > 1.08f && TimeLeft > 6f && phaseTime >= nextStakeLine)
+            {
+                nextStakeLine = phaseTime + Random.Range(11f, 16f);
+                Say(PatronLines.Pick(PatronLines.Winning));
+            }
         }
 
         int RegularAlive()
@@ -935,7 +1077,9 @@ namespace Survivor
         {
             if (!Fighting || !director || !director.hordeEnemy) return;
             int room = maxAlive - Enemy.Active.Count;
-            int count = Mathf.Min(room, Mathf.RoundToInt(Mathf.Clamp(10f + 1.3f * Standing + 1.5f * (PatronLevel - 1), 12f, 48f) * size));
+            // In proportion to the candidates standing (30 for 16 at level 1, as before; 4 for one or two).
+            float bodies = hordePerCandidate * (1f + 0.05f * (PatronLevel - 1)) * Standing;
+            int count = Mathf.Min(room, Mathf.RoundToInt(Mathf.Clamp(bodies, 4f, 48f) * size));
             if (count <= 0) return;
             bool right = lastHordeRight = !lastHordeRight; // alternate sides: the next one comes from the other
             bool both = size > 1.01f || (PatronLevel >= 3 && Random.value < 0.35f);
@@ -1018,13 +1162,16 @@ namespace Survivor
             patronShowDps = Mathf.Max(1f, chatDps > 0f ? chatDps / standing : firstDpsGuess);
             patronPhaseDps = Mathf.Max(chatDps, startDps);
             float ratio = patronRatio > 0f ? patronRatio : patronShowRatio;
-            float health = Mathf.Max(patronMinHealth, patronShowDps * ratio * standing * PatronFightSeconds);
+            // A first guess (his armor sets the real length once he is measured).
+            float health = Mathf.Max(patronMinHealth, patronShowDps * ratio * standing * (patronTime - 5f) * PatronHardness);
             patronDamage = patronRawDamage = standingSeconds = 0f;
+            patronHitBucket = patronHitClock = patronDpsNow = 0f;
+            PatronOutlook = 99f;
             patronGuards = false;
 
             var zone = LiveArena.PatronBounds;
             Vector3 at = new(zone.center.x, 0f, Mathf.Lerp(zone.yMin, zone.yMax, 0.6f));
-            Patron = Spawn(data, at, health / Mathf.Max(1f, data.maxHealth), EnemyDamage, false, true);
+            Patron = Spawn(data, at, health / Mathf.Max(1f, data.maxHealth), EnemyDamage * PatronCrowdDamage, false, true);
             if (!Patron) return;
             // Twenty candidates hit him every frame: with the white hit flash he was a white blob. His wind-ups still glow.
             Patron.HitFlash = false;
@@ -1036,8 +1183,10 @@ namespace Survivor
             // Then a few seconds of measuring under heavy armor (CalibratePatron).
             Patron.DamageTakenMult = patronCalibrateArmor;
             patronCalibrated = false;
-            calibrateRaw = 0f;
+            calibrateRaw = calibrateBoosted = calibrateStanding = 0f;
             calibrateStart = phaseTime + fall;
+            calibrateWindow = Mathf.Min(8f, patronCalibrateSeconds + patronCalibrateSmallCrowd / standing);
+            nextStakeLine = calibrateStart + calibrateWindow + 8f;
             Patron.DropIn(patronDropHeight);
             Patron.Hold(fall + 0.7f);
             float radius = Patron.Radius + 1.2f;
@@ -1104,16 +1253,20 @@ namespace Survivor
             Callout("FRAPPE DE DRONE !");
         }
 
-        /// <summary>Largage: four REGEN-SEC units drop next to the candidates (placeholder bodies until their models exist).</summary>
+        /// <summary>
+        /// Largage: REGEN-SEC units drop next to the candidates (placeholder bodies until their models exist): 2 for a
+        /// small crowd, 4 from 14 candidates standing.
+        /// </summary>
         public void Airdrop()
         {
             if (!Fighting || !director) return;
             var c = AttackTarget();
             Vector3 around = c ? c.Position : LiveArena.Center;
             const float delay = 1f;
-            for (int i = 0; i < 4; i++)
+            int units = Mathf.Clamp(Mathf.FloorToInt(Standing / 4f + 0.5f), 2, 4);
+            for (int i = 0; i < units; i++)
             {
-                Vector3 dir = Quaternion.Euler(0f, i * 90f + Random.Range(-25f, 25f), 0f) * Vector3.forward;
+                Vector3 dir = Quaternion.Euler(0f, i * 360f / units + Random.Range(-25f, 25f), 0f) * Vector3.forward;
                 Vector3 at = LiveArena.Clamp(around + dir * 3.2f, 0.5f);
                 var data = i < 2 && director.assaultRangedEnemy ? director.assaultRangedEnemy : director.hordeFastEnemy;
                 if (GameFX.Instance) GameFX.Instance.Telegraph(at, 0.8f, Cyan, delay);
@@ -1181,6 +1334,8 @@ namespace Survivor
             if (GameFX.Instance) GameFX.Instance.Telegraph(at, 1.6f, Cyan, delay);
             SFX.Play(SfxId.Metal, 0.9f, 0.7f);
             float health = EnemyHealth, damage = EnemyDamage;
+            // Half an infected per candidate standing, 3 to 8.
+            int count = Mathf.Clamp(Mathf.FloorToInt(Standing * 0.5f + 0.5f), 3, 8);
             Schedule(delay, () =>
             {
                 if (GameFX.Instance)
@@ -1189,9 +1344,9 @@ namespace Survivor
                     GameFX.Instance.Ring(at, 2.2f, Cyan, 0.4f);
                 }
                 SFX.Play(SfxId.Break);
-                for (int i = 0; i < 8; i++)
+                for (int i = 0; i < count; i++)
                 {
-                    Vector3 d = Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward;
+                    Vector3 d = Quaternion.Euler(0f, i * 360f / count, 0f) * Vector3.forward;
                     var data = i % 3 == 0 && director.hordeFastEnemy ? director.hordeFastEnemy : director.hordeEnemy;
                     var e = Spawn(data, at + d * 0.6f, health, damage, false, true);
                     if (e) e.Push(d * 6f);
@@ -1324,7 +1479,9 @@ namespace Survivor
 
         /// <summary>
         /// A comment lights the viewer's candidate up (name, message): that is how they find themselves. A family word
-        /// ("pompe", "éclair"...) switches their weapon, and the bubble says which.
+        /// ("pompe", "éclair"...) switches their weapon, and the bubble says which. During the fight it also keeps the
+        /// candidate alive (version 6): K.O., it gets back up (once every 15 s; when the whole chat is down, at once);
+        /// standing, it heals a quarter of its health (once every 10 s).
         /// </summary>
         void OnCommented(LiveViewer viewer, string text)
         {
@@ -1336,6 +1493,7 @@ namespace Survivor
                 if (family != null) LiveProfiles.Get(viewer).weapon = family;
                 return;
             }
+            if (Fighting && c.ChatAction(AllDown) == Candidate.ChatEffect.Healed) RoundChatHeals++;
             if (family == null)
             {
                 c.Ping(text);
@@ -1349,10 +1507,24 @@ namespace Survivor
         void OnFell(Candidate c)
         {
             if (!c) return;
-            if (Fighting) lastFallen = c;
+            if (Fighting)
+            {
+                lastFallen = c;
+                RoundFalls++;
+            }
             if (Time.time < nextFallLine || c.Viewer == null) return;
             nextFallLine = Time.time + 6f;
             Say(PatronLines.Pick(PatronLines.Fall, c.Viewer.name));
+        }
+
+        /// <summary>A viewer wrote and their candidate is back up: counted, and now and then the Patron grumbles.</summary>
+        void OnChatRevived(Candidate c)
+        {
+            if (!c) return;
+            RoundChatRevives++;
+            if (Time.time < nextFallLine || c.Viewer == null) return;
+            nextFallLine = Time.time + 6f;
+            Say(PatronLines.Pick(PatronLines.Comeback, c.Viewer.name));
         }
 
         /// <summary>The candidate a hit came from (its weapon, projectile, blade, fire...), or null for anything else.</summary>
@@ -1367,8 +1539,11 @@ namespace Survivor
         /// </summary>
         void OnDamagedBy(Enemy e, float amount, GameObject attacker)
         {
-            if (amount <= 0f || !attacker) return;
+            if (amount <= 0f) return;
             bool onPatron = ReferenceEquals(e, Patron);
+            // The forecast counts everything he really loses (the candidates, their lent weapons, the spectacles).
+            if (onPatron && Phase == LivePhase.Patron) patronHitBucket += amount;
+            if (!attacker) return;
             if (!attacker.TryGetComponent(out Candidate c))
             {
                 if (!onPatron) return;
@@ -1388,7 +1563,11 @@ namespace Survivor
                     patronDamage += amount / boost;
                     patronRawDamage += amount;
                     if (!patronCalibrated && calibrateStart >= 0f && phaseTime >= calibrateStart)
-                        calibrateRaw += amount / Mathf.Max(0.01f, e.DamageTakenMult) / boost;
+                    {
+                        float bare = amount / Mathf.Max(0.01f, e.DamageTakenMult);
+                        calibrateRaw += bare / boost;
+                        calibrateBoosted += bare;
+                    }
                 }
                 return;
             }

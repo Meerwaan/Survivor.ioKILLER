@@ -128,7 +128,10 @@ namespace Survivor.EditorTools
             ti.alphaIsTransparency = false; // alpha is the emission mask: never dilate colors into it
             ti.mipmapEnabled = true;
             ti.wrapMode = TextureWrapMode.Clamp;
-            ti.filterMode = FilterMode.Bilinear;
+            // Trilinear + anisotropic: no mip "pop" between distances and crisp swatches on faces seen at a grazing
+            // angle by the top-down camera (the sides of bodies, walls).
+            ti.filterMode = FilterMode.Trilinear;
+            ti.anisoLevel = 4;
             ti.maxTextureSize = 1024;
             ti.textureCompression = TextureImporterCompression.CompressedHQ;
         }

@@ -10,8 +10,8 @@ namespace Survivor
     /// montre les inscrits, et il s'agrandit petit à petit s'il y a beaucoup de monde"; "que tout soit bien expliqué".
     ///   334-438   header: "INSCRIPTIONS" tag, MANCHE 3 big, the score and the Patron's level, the countdown ring.
     ///   446-534   the hero call to action, gold: "ÉCRIS DANS LE CHAT POUR JOUER" (a message = your fighter).
-    ///   542-654   three tip cards: TAPOTE (pink, fires faster), CADEAU (gold, super powers), ENSEMBLE (mint, beat the
-    ///             Patron). Reading order = the game: write, tap, gift, win together.
+    ///   542-654   three tip cards: TAPOTE (pink, fires x2, without likes the Patron wins), RÉÉCRIS (mint, K.O.? a message
+    ///             and you get back up), CADEAU (gold, super powers). Reading order = the game: write, tap, write again, gift.
     ///   662-~990  left: INSCRITS, every candidate of the coming round (name in their color, weapon icon, crown or
     ///             contract mark), then the waiting line dimmed. Few players = big rows with the weapon's name; more =
     ///             2 then 3 columns of smaller rows. New joiners pop in; a viewer who writes sees their row flash.
@@ -152,12 +152,15 @@ namespace Survivor
             AddShine(heroRoot, 3.4f, 0.4f, 0.55f);
         }
 
-        /// <summary>The three other things to know, in the order they happen: tap, gift, win together.</summary>
+        /// <summary>
+        /// The three other things to know (version 6: what the viewers do decides the round): tap (and without likes the
+        /// Patron wins), write again when K.O. (you get back up), gift (super powers for the whole chat).
+        /// </summary>
         void BuildTips()
         {
-            tipCards[0] = MakeTip(0, LikeColor, TapIcon, "TAPOTE", "ton perso tire\nplus vite (x2)");
-            tipCards[1] = MakeTip(1, BrandGold, GiftIcon, "CADEAU", "super pouvoirs\npour tout le chat");
-            tipCards[2] = MakeTip(2, Mint, TieIcon, "ENSEMBLE", "faites tomber\nle Patron !");
+            tipCards[0] = MakeTip(0, LikeColor, TapIcon, "TAPOTE", "tir x2 · sans likes,\nle Patron gagne");
+            tipCards[1] = MakeTip(1, Mint, ChatIcon, "RÉÉCRIS", "K.O. ? un message\net tu te relèves");
+            tipCards[2] = MakeTip(2, BrandGold, GiftIcon, "CADEAU", "super pouvoirs\npour tout le chat");
         }
 
         RectTransform MakeTip(int i, Color color, Sprite icon, string verb, string sub)

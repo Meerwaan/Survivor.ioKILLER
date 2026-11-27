@@ -7,8 +7,9 @@ namespace Survivor
     /// <summary>
     /// The ticker: ONE slim strip right under TikTok's bar, in every phase, so a newcomer learns the game in a few
     /// seconds (Docs/ModeLive.md 1 and 14.2). It turns every 3 s: during the fight one gift tier per slot ("100+ PIÈCES
-    /// · FRAPPE ORBITALE · laser + rage pour tous"), how to join, how to change weapon, what tapping and the audimat do;
-    /// during the inscriptions the tap boost and the crown; during COUPEZ how to join.
+    /// · FRAPPE ORBITALE · laser + rage pour tous"), how to join, how to change weapon, what tapping and the audimat do,
+    /// and the stakes of version 6 (writing brings a K.O. back and heals, without likes and messages the Patron wins);
+    /// during the inscriptions the stakes, the comeback, the tap boost and the crown; during COUPEZ how to join.
     /// Short news borrow it for 2-4 s, one at a time, from a small queue: a gift ("lea_92 · Rose x12 · BOOST"), a follow,
     /// a share, a regular's arrival, the Patron's line when no fight HUD is up. The same gift again counts up in place.
     /// </summary>
@@ -22,6 +23,10 @@ namespace Survivor
         const string TapLine = "TAPOTE L'ÉCRAN = TON PERSO TIRE PLUS VITE (JUSQU'À x2)";
         const string AudimatLine = "LES LIKES REMPLISSENT L'AUDIMAT   ·   PLEIN = TOUT LE CHAT SE RELÈVE";
         const string KillsLine = "PLUS TU TUES, PLUS TON ARME MONTE   ·   LE MEILLEUR PORTE LA COURONNE";
+        // Version 6: the chat makes the win (Docs/ModeLive.md 17).
+        const string ReviveLine = "K.O. ? ÉCRIS DANS LE CHAT   ·   TU TE RELÈVES";
+        const string HealLine = "ÉCRIS PENDANT LE COMBAT   ·   TON PERSO SE SOIGNE";
+        const string StakeLine = "SANS VOS LIKES ET VOS MESSAGES, LE PATRON GAGNE";
 
         static string weaponLine;
         /// <summary>"ÉCRIS revolver / pompe / machette / tesla POUR CHANGER D'ARME": the words a viewer can type.</summary>
@@ -247,22 +252,34 @@ namespace Survivor
             }
             if (mode == 0)
             {
-                AddStrip(TapLine, LikeColor);
+                AddStrip(StakeLine, LikeColor);
+                AddStrip(ReviveLine, Mint);
                 string top = TopOfLiveLine();
                 if (top != null) AddStrip(top, UIKit.Gold);
+                AddStrip(TapLine, LikeColor);
                 AddStrip(KillsLine, UIKit.Gold);
                 return;
             }
             AddStrip(JoinLine, UIKit.Gold);
+            AddStrip(ReviveLine, Mint);
             var tiers = LiveGifts.Tiers;
-            int since = 0;
+            int since = 1;
             for (int i = 0; i < tiers.Count; i++)
             {
                 var t = tiers[i];
                 if (t == null) continue;
                 AddRotating(TierLine(t), TierColor(i), ref since);
-                if (i == 0) AddRotating(TapLine, LikeColor, ref since);
-                if (i == 1) AddRotating(WeaponLine, WeaponColor, ref since);
+                if (i == 0)
+                {
+                    AddRotating(TapLine, LikeColor, ref since);
+                    AddRotating(StakeLine, LikeColor, ref since);
+                }
+                if (i == 1)
+                {
+                    AddRotating(HealLine, Mint, ref since);
+                    AddRotating(WeaponLine, WeaponColor, ref since);
+                }
+                if (i == 2) AddRotating(ReviveLine, Mint, ref since);
                 if (i == 3 && gifts) AddRotating(AudimatLine, LikeColor, ref since);
             }
             if (tiers.Count < 1) AddRotating(TapLine, LikeColor, ref since);

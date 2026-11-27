@@ -147,22 +147,40 @@ def _hex(h):
     return tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
 
 
+def _blur(a, radius, passes=3):
+    """Separable box blur, wrapping (3 passes ~ a gaussian): smooth noise without any visible block."""
+    for _ in range(passes):
+        for axis in (0, 1):
+            acc = np.zeros_like(a)
+            for d in range(-radius, radius + 1):
+                acc += np.roll(a, d, axis=axis)
+            a = acc / (2 * radius + 1)
+    return a
+
+
+def _norm(a):
+    s = float(a.std())
+    return (a - float(a.mean())) / (s if s > 1e-6 else 1.0)
+
+
 def build_palette_image(save=True):
-    """Paints the palette texture (deterministic) and returns the Blender image."""
+    """Paints the palette texture (deterministic) and returns the Blender image.
+    Each swatch's inner window gets SMOOTH detail (blurred noise, no hard 8 px blocks: magnified on a big model the
+    old blocky blotches read as a pixel mosaic) plus a faint fine grain."""
     rng = np.random.default_rng(1717)
     img = np.zeros((TEX, TEX, 4), dtype=np.float32)
     yy, xx = np.mgrid[0:CELL, 0:CELL].astype(np.float32)
     for i, (name, hx, kind, emit) in enumerate(PALETTE):
         col, row = i % GRID, i // GRID
         base = np.array(_hex(hx), dtype=np.float32)
-        n = rng.standard_normal((CELL, CELL)).astype(np.float32)
-        # low-frequency blotches: blurred noise by box filtering
-        low = rng.standard_normal((8, 8)).astype(np.float32)
-        low = np.kron(low, np.ones((CELL // 8, CELL // 8), dtype=np.float32))
+        # fine grain: lightly blurred so a magnified texel is a soft speck, not a hard pixel
+        n = _norm(_blur(rng.standard_normal((CELL, CELL)).astype(np.float32), 1, passes=1))
+        # low-frequency blotches: smooth (gaussian-like) noise
+        low = _norm(_blur(rng.standard_normal((CELL, CELL)).astype(np.float32), 5))
         k = {
-            "flat": (0.025, 0.02), "cloth": (0.06, 0.05), "skin": (0.03, 0.07), "crust": (0.07, 0.1),
-            "metal": (0.04, 0.05), "concrete": (0.07, 0.07), "wood": (0.05, 0.06), "rubber": (0.03, 0.03),
-            "fur": (0.07, 0.06), "paper": (0.03, 0.04), "mud": (0.06, 0.1), "glass": (0.015, 0.02), "emissive": (0.01, 0.04),
+            "flat": (0.012, 0.02), "cloth": (0.035, 0.05), "skin": (0.015, 0.06), "crust": (0.045, 0.1),
+            "metal": (0.025, 0.045), "concrete": (0.045, 0.07), "wood": (0.03, 0.06), "rubber": (0.018, 0.03),
+            "fur": (0.045, 0.06), "paper": (0.02, 0.04), "mud": (0.04, 0.1), "glass": (0.008, 0.02), "emissive": (0.005, 0.03),
         }[kind]
         shade = 1.0 + n * k[0] + low * k[1]
         if kind == "cloth":
@@ -170,7 +188,8 @@ def build_palette_image(save=True):
         elif kind == "wood":
             shade += 0.06 * np.sin(xx * 0.5 + low * 2.0)
         elif kind == "metal":
-            shade += 0.05 * (rng.random((CELL, CELL)) > 0.985) + 0.03 * np.sin(yy * 0.9 + low * 3.0)
+            specks = _blur((rng.random((CELL, CELL)) > 0.985).astype(np.float32), 1, passes=1)
+            shade += 0.06 * specks + 0.025 * np.sin(yy * 0.9 + low * 1.5)
         elif kind == "crust":
             # dark veins between plates
             v = np.abs(np.sin(xx * 0.32 + low * 2.2) * np.sin(yy * 0.27 - low * 1.7))

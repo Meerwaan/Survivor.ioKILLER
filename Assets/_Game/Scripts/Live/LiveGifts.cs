@@ -146,7 +146,18 @@ namespace Survivor
 
         /// <summary>Seconds of fight the audimat should take to fill at the chat's current likes rate.</summary>
         const float AudimatFillSeconds = 40f;
-        const int AudimatMinGoal = 60, AudimatMaxGoal = 6000;
+        /// <summary>
+        /// No real ceiling (version 6): the old 6000 let a 10 000-viewer live fill it every few seconds (permanent RAGE
+        /// and revives). The goal follows the likes rate whatever the audience.
+        /// </summary>
+        const int AudimatMinGoal = 60, AudimatMaxGoal = 400000;
+        /// <summary>"LE PUBLIC EN VEUT PLUS" at most once every this many seconds of fight: a like storm waits, full.</summary>
+        const float AudimatEvery = 25f;
+        /// <summary>
+        /// Seconds of team RAGE the gifts may give in one round, all together (lasers, the star): a gift storm helps a lot
+        /// but cannot make the whole fight boosted on its own. The audimat's RAGE (the likes) is not counted.
+        /// </summary>
+        const float TeamRageBudget = 20f;
         /// <summary>Seconds over which the likes rate is smoothed: a like storm raises the goal, but not at once.</summary>
         const float RateSmoothing = 20f;
         /// <summary>The same tier again from the same viewer within 30 s lasts 70 % as long (down to a third).</summary>
@@ -187,6 +198,7 @@ namespace Survivor
         /// <summary>Round levels bought during COUPEZ: the next round start would wipe them, so they wait for the show.</summary>
         readonly Dictionary<LiveViewer, int> heldRoundLevels = new();
         int heldShareLevels, sharesThisRound, nextMilestone;
+        float lastAudimatAt = -999f, teamRageUsed;
         float likesPerSecond = AudimatMinGoal / AudimatFillSeconds, likeBucket, likeClock;
         float nextPendingCheck, nextSmallSound, nextGiantSound, nextFollowSound;
         float popTokens = 10f, popTokensAt;
@@ -279,6 +291,7 @@ namespace Survivor
                 {
                     case LivePhase.Inscriptions:
                         patronShareUsed = 0f;
+                        teamRageUsed = 0f;
                         sharesThisRound = heldShareLevels; // the ones bought during COUPEZ count for this round
                         break;
                     case LivePhase.Show:
@@ -476,7 +489,8 @@ namespace Survivor
         {
             if (Audimat01 < 1f) return;
             var round = LiveRound.Instance;
-            if (!round || !round.Fighting || Time.time - fightStartedAt < 3f) return;
+            if (!round || !round.Fighting || Time.time - fightStartedAt < 3f || Time.time - lastAudimatAt < AudimatEvery) return;
+            lastAudimatAt = Time.time;
             Audimat01 = 0f;
             ReviveAll(true);
             BuffAll(LiveBuff.Rage, 8f, false);
@@ -755,8 +769,17 @@ namespace Survivor
             }
         }
 
+        /// <summary>The seconds of team RAGE a gift may still give this round (<see cref="TeamRageBudget"/>), taken from the budget.</summary>
+        float GiftRage(float seconds)
+        {
+            float allowed = Mathf.Clamp(TeamRageBudget - teamRageUsed, 0f, seconds);
+            teamRageUsed += allowed;
+            return allowed;
+        }
+
         static void BuffAll(LiveBuff buff, float seconds, bool standingOnly)
         {
+            if (seconds <= 0f) return;
             foreach (var c in Candidate.All)
                 if (c && (!standingOnly || !c.Down)) c.Buff(buff, seconds);
         }

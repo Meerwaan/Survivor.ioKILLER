@@ -20,7 +20,8 @@ namespace Survivor
     ///   0-280      TikTok's top bar. Only the operator's connection chip, in the corner.
     ///   280-328    the ticker strip (every phase).
     ///   280-426    the alert overlay, a few seconds at a time (covers the strip and the scoreboard only).
-    ///   332-600    fight: scoreboard 332-422, Patron bar, audimat, top 3, the Patron's line: ends above 610.
+    ///   332-606    fight: scoreboard 332-422, Patron bar, the forecast / K.O. row (LiveHUD.Stakes), audimat, top 3,
+    ///              the Patron's line: ends above 610.
     ///   634-1286   the candidates' band (LiveArena 33-67 %): only name tags and speech bubbles during the fight.
     ///   332-1000   inscriptions and COUPEZ menus (left column ends at 1000, right column at 1040).
     ///   1000+ left, 1140+ everywhere: TikTok's gift combos, comments and input bar. Nothing of ours.
@@ -234,8 +235,10 @@ namespace Survivor
             pctOutline.effectDistance = new Vector2(2f, -2f);
             patronBar.gameObject.SetActive(false);
 
+            BuildForecast(fightRoot);
             BuildAudimat(fightRoot);
             BuildTop3(fightRoot);
+            top3Group = top3Root.gameObject.AddComponent<CanvasGroup>();
 
             // The Patron's lines as a lower third: a gold "LE PATRON" tag, the quote on a plate that fades out to the right.
             tauntRoot = UIKit.Rect("Taunt", fightRoot);
@@ -274,12 +277,14 @@ namespace Survivor
         }
 
         /// <summary>
-        /// Stacks the rows under the scoreboard: the ones that are off take no room. With everything on (the Patron's
-        /// phase, a top 3, a line) the block ends at y 601, above the candidates' band.
+        /// Stacks the rows under the scoreboard: the ones that are off take no room. The show with everything on (the
+        /// K.O. row, a top 3, a line) ends at y 601. The Patron's phase adds his bar and the forecast: there the Patron's
+        /// lines go to the ticker while a top 3 shows, and his attack callouts take the top 3's place for a moment, so the
+        /// block still ends at y 606, above the candidates' band.
         /// </summary>
-        void LayoutFight(bool boss, bool audimat, bool top3)
+        void LayoutFight(bool boss, bool forecast, bool audimat, bool top3)
         {
-            int key = (boss ? 1 : 0) | (audimat ? 2 : 0) | (top3 ? 4 : 0);
+            int key = (boss ? 1 : 0) | (audimat ? 2 : 0) | (top3 ? 4 : 0) | (forecast ? 8 : 0);
             if (key == fightLayoutKey) return;
             fightLayoutKey = key;
             float y = BlockTop + BoardHeight + RowGap;
@@ -289,6 +294,12 @@ namespace Survivor
                 SetTop(patronBar, y);
                 y += PatronBarHeight + RowGap;
             }
+            forecastRoot.gameObject.SetActive(forecast);
+            if (forecast)
+            {
+                SetTop(forecastRoot, y);
+                y += ForecastHeight + RowGap;
+            }
             audimatRoot.gameObject.SetActive(audimat);
             if (audimat)
             {
@@ -296,14 +307,20 @@ namespace Survivor
                 y += AudimatHeight + RowGap;
             }
             top3Root.gameObject.SetActive(top3);
+            calloutOverTop3 = top3 && boss && forecast;
             if (top3)
             {
                 SetTop(top3Root, y);
-                y += Top3Height + RowGap - 1f;
+                if (!calloutOverTop3) y += Top3Height + RowGap - 1f;
+                else y += (Top3Height - TauntHeight) * 0.5f;
             }
             SetTop(tauntRoot, y);
             SetTop(calloutRoot, y - 3f);
         }
+
+        /// <summary>The Patron's phase with a top 3: his callouts take the top 3's row for a moment (it fades under them).</summary>
+        bool calloutOverTop3;
+        CanvasGroup top3Group;
 
         void UpdateFight(LiveRound round, float now, bool on)
         {
@@ -381,13 +398,17 @@ namespace Survivor
 
             UpdateTop3(round, now);
             UpdateAudimat(now);
-            LayoutFight(boss, AudimatVisible(round), top3Count > 0);
+            int down = round.DownCount;
+            LayoutFight(boss, ForecastVisible(round, boss, down), AudimatVisible(round), top3Count > 0);
+            UpdateForecast(round, now, boss, down);
 
             float cl = calloutUntil - now, tl = tauntUntil - now;
             float calloutAlpha = cl <= 0f ? 0f : Mathf.Clamp01(cl / 0.4f);
             calloutGroup.alpha = calloutAlpha;
             SetScale(calloutRoot, cl > 0f ? Mathf.LerpUnclamped(0.6f, 1f, EaseOutBack(Mathf.Clamp01((1.6f - cl) / 0.25f))) : 1f);
             tauntGroup.alpha = tl <= 0f ? 0f : Mathf.Clamp01(tl / 0.6f) * (1f - calloutAlpha) * Mathf.Clamp01((4.5f - tl) / 0.25f);
+            if (calloutOverTop3) tauntGroup.alpha = 0f; // his lines are on the ticker meanwhile (ShowTaunt)
+            if (top3Group) top3Group.alpha = calloutOverTop3 ? 1f - calloutAlpha : 1f;
         }
 
         // ---------- Events from the round ----------
@@ -414,12 +435,15 @@ namespace Survivor
             }, true);
         }
 
-        /// <summary>The Patron speaks: his line in the fight HUD, or on the ticker when a menu is up.</summary>
+        /// <summary>
+        /// The Patron speaks: his line in the fight HUD, or on the ticker when a menu is up (or when his fight's HUD has no
+        /// room left for it: his bar, the forecast and a top 3).
+        /// </summary>
         void ShowTaunt(string line)
         {
             if (string.IsNullOrEmpty(line)) return;
             var round = LiveRound.Instance;
-            if (round && !round.Fighting)
+            if (round && (!round.Fighting || calloutOverTop3))
             {
                 BandLine("« " + line + " »", BrandGold, 4f, "taunt", null, true, false);
                 return;

@@ -201,7 +201,7 @@ namespace Survivor
 
             Shake(0.3f);
             SFX.Play(SfxId.Explosion, 0.8f, 0.6f);
-            BuffAll(LiveBuff.Rage, LaserRage, true);
+            BuffAll(LiveBuff.Rage, GiftRage(LaserRage), true);
 
             Vector3 prev = a;
             bool patronHit = false;
@@ -448,7 +448,7 @@ namespace Survivor
                 }
             }
             ReviveAll(true);
-            BuffAll(LiveBuff.Rage, StarRage, false);
+            BuffAll(LiveBuff.Rage, GiftRage(StarRage), false);
             EmitBillsOnScreen(60);
 
             // The wave: from the middle outward, so the screen empties as a ring of gold (and the deaths spread over frames).
@@ -508,8 +508,10 @@ namespace Survivor
             float health = p.HealthFraction * max;
             float allowed = Mathf.Min(Mathf.Min(share, PatronShareCap - patronShareUsed) * max, health - 1f);
             if (allowed <= 0f) return 0f;
-            // TakeDamage scales the hit (run modifiers, armor): ask for what lands as "allowed".
-            float mult = RunModifiers.DamageTakenMult(p);
+            // TakeDamage scales the hit (run modifiers, armor, and the live's hidden armor that sizes his fight: without
+            // it the 25 % cap was really 25 % x that armor, anything from almost nothing to far too much): ask for what
+            // lands as "allowed".
+            float mult = RunModifiers.DamageTakenMult(p) * p.DamageTakenMult;
             if ((p.Affixes & EliteAffix.Blinde) != 0) mult *= 0.6f;
             if (mult < 0.01f) mult = 1f;
             Vector3 dir = p.transform.position - from;

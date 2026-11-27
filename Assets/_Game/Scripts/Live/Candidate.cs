@@ -41,12 +41,16 @@ namespace Survivor
         /// <summary>A candidate reached a higher power tier (1-5): its aura changed color. Fired after the pop.</summary>
         public static event Action<Candidate, int> TierUp;
 
+        /// <summary>A K.O. candidate got back up because its viewer wrote in the chat (version 6).</summary>
+        public static event Action<Candidate> ChatRevived;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
         {
             All.Clear();
             Fell = null;
             TierUp = null;
+            ChatRevived = null;
             visualTemplate = null;
             weaponTemplates.Clear();
             nextLevelSound = nextTierSound = 0f;
@@ -343,6 +347,67 @@ namespace Survivor
             likeHot = hot ? true : LikeHeat > 0.4f && likeHot;
         }
 
+        // ---------- The chat keeps its candidate alive (version 6) — contract shared with LiveRound / LiveHUD ----------
+
+        /// <summary>A K.O. candidate whose viewer writes during the fight gets back up with this share of its health...</summary>
+        public const float ChatReviveHealth = 0.5f;
+        /// <summary>... at most once every this many seconds (a comment during the wait brings it back when the wait is over).</summary>
+        public const float ChatReviveCooldown = 15f;
+        /// <summary>A standing candidate whose viewer writes during the fight gets this share of its health back...</summary>
+        public const float ChatHealShare = 0.25f;
+        /// <summary>... at most once every this many seconds.</summary>
+        public const float ChatHealCooldown = 10f;
+
+        /// <summary>What a comment during the fight did (<see cref="ChatAction"/>).</summary>
+        public enum ChatEffect { None, Healed, Revived, Pending }
+
+        /// <summary>Time.time of its last fall (the HUD names the latest K.O. first).</summary>
+        public float DownSince { get; private set; }
+        /// <summary>The viewer wrote while K.O. before its comeback was ready: back up in <see cref="ChatReviveIn"/> seconds.</summary>
+        public bool ChatRevivePending { get; private set; }
+        /// <summary>Seconds before a comment can bring it back (0 = writing now brings it back at once).</summary>
+        public float ChatReviveIn => Mathf.Max(0f, chatReviveReadyAt - Time.time);
+
+        /// <summary>
+        /// The viewer wrote in the chat during the fight. K.O.: back up with half its health when its last comeback was
+        /// 15 s ago or more, else back up as soon as those 15 s are over (<paramref name="anyway"/>: the whole chat is
+        /// down, the last chance skips the wait). Standing: a quarter of its health back, once every 10 s.
+        /// </summary>
+        public ChatEffect ChatAction(bool anyway)
+        {
+            float now = Time.time;
+            if (Down)
+            {
+                if (anyway || now >= chatReviveReadyAt)
+                {
+                    ChatComeback();
+                    return ChatEffect.Revived;
+                }
+                ChatRevivePending = true;
+                return ChatEffect.Pending;
+            }
+            if (now < chatHealReadyAt || HealthFraction >= 0.995f) return ChatEffect.None;
+            chatHealReadyAt = now + ChatHealCooldown;
+            Heal(MaxHealth * ChatHealShare);
+            if (GameFX.Instance) GameFX.Instance.Ring(Position, 1.1f * bodyScale, GameFX.Heal * 1.6f, 0.35f);
+            return ChatEffect.Healed;
+        }
+
+        /// <summary>Back on its feet thanks to its viewer: half its health, a ring in its color, the next comeback in 15 s.</summary>
+        void ChatComeback()
+        {
+            ChatRevivePending = false;
+            chatReviveReadyAt = Time.time + ChatReviveCooldown;
+            Revive(ChatReviveHealth);
+            var fx = GameFX.Instance;
+            if (fx && Viewer != null)
+            {
+                fx.Ring(Position, 2f, Viewer.color * 2f, 0.5f);
+                fx.Flash(Position + Vector3.up * 1.2f, 0.9f, GameFX.Heal * 2f, 0.15f);
+            }
+            ChatRevived?.Invoke(this);
+        }
+
         /// <summary>The viewer is "sous contrat" (refreshed every second): a thin gold ring around their ring.</summary>
         public bool UnderContract { get; private set; }
 
@@ -471,6 +536,8 @@ namespace Survivor
         bool star;
         // Likes (tap-to-boost): the bucket of recent likes, the boost the stats were last computed with, the "hot" cue.
         float likeBucket, appliedLike = 1f, nextLikeSpark;
+        // The chat's comebacks and heals (version 6): when the next one is allowed.
+        float chatReviveReadyAt, chatHealReadyAt;
         bool likeHot;
         /// <summary>Index of <see cref="WeaponFamily"/> in <see cref="Families"/> (the AI's distances per family).</summary>
         int familyIndex;
@@ -906,6 +973,8 @@ namespace Survivor
             RoundPatronDamage = 0f;
             roundLevels = 0;
             Home = home;
+            ChatRevivePending = false;
+            chatReviveReadyAt = chatHealReadyAt = 0f;
             if (Down) StandUp();
             if (Bubble == KnockedOut)
             {
@@ -1249,12 +1318,14 @@ namespace Survivor
         }
 
         /// <summary>
-        /// Down until the next inscriptions (or the audimat, a gift, the admin): it must be seen. A red burst where it
+        /// Down until its viewer writes in the chat (<see cref="ChatAction"/>), the next inscriptions, the audimat, a gift
+        /// or the admin: it must be seen. A red burst where it
         /// stood, a small shake, and its name lights up with "K.O." (the HUD draws the spotlit ones).
         /// </summary>
         void Fall()
         {
             Down = true;
+            DownSince = Time.time;
             Health = 0f;
             moveVel = Vector3.zero;
             rb.linearVelocity = Vector3.zero;
@@ -1277,10 +1348,11 @@ namespace Survivor
             Fell?.Invoke(this);
         }
 
-        /// <summary>Back on its feet with part of its health (admin key, gifts, the audimat).</summary>
+        /// <summary>Back on its feet with part of its health (admin key, gifts, the audimat, its viewer's comment).</summary>
         public void Revive(float fraction)
         {
             if (!Down) return;
+            ChatRevivePending = false; // up by other means: a queued comeback must not fire after its next fall
             StandUp();
             if (Bubble == KnockedOut)
             {
@@ -1330,6 +1402,12 @@ namespace Survivor
             }
             if (BuffMask() != activeMask) RefreshBuffs(); // one ended
             UpdateLikes(dt);
+            // Its viewer wrote while K.O. during the wait: back up as soon as the wait is over.
+            if (Down && ChatRevivePending && Time.time >= chatReviveReadyAt)
+            {
+                var round = LiveRound.Instance;
+                if (round && round.Fighting) ChatComeback();
+            }
             if (specialGo && Time.time >= specialUntil)
             {
                 if (GameFX.Instance && !Down) GameFX.Instance.Smoke(Position + Vector3.up * 0.8f, 0.3f, 2, 0.6f);

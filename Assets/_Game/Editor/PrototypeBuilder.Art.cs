@@ -21,6 +21,17 @@ namespace Survivor.EditorTools
         class ArtMats
         {
             public Material body, flash, elite, crystal, hurt, gem1, gem2, gem3;
+            /// <summary>The palette for decor (streets, the live set): same look, NO outline pass (Cordon/Character's
+            /// outline is for characters, weapons and pickups; on debris it draws black shards).</summary>
+            public Material decor;
+        }
+
+        /// <summary>Switches the shader's outline pass off on a decor material (re-applied every build).</summary>
+        public static void NoOutline(Material m)
+        {
+            if (!m) return;
+            m.SetShaderPassEnabled("SRPDefaultUnlit", false);
+            EditorUtility.SetDirty(m);
         }
 
         static ArtMats artMats;
@@ -81,6 +92,8 @@ namespace Survivor.EditorTools
                     m.SetFloat("_GlowRim", 0.3f);
                 }),
             };
+            a.decor = ArtMat("M_CordonDecor", palette, null);
+            NoOutline(a.decor);
             return a;
         }
 
