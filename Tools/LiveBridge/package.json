@@ -1,0 +1,17 @@
+{
+  "name": "survis-live-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SURVIS: reads a TikTok LIVE (tiktok-live-connector) and forwards its events to the game on a local WebSocket.",
+  "main": "bridge.js",
+  "scripts": {
+    "start": "node bridge.js",
+    "fake": "node bridge.js --fake"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "tiktok-live-connector": "^2.5.0"
+  }
+}
