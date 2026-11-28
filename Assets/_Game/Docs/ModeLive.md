@@ -391,9 +391,257 @@ Construit au lancement du mode live seulement (le jeu solo ne change pas).
 - **Une ambiance par moment** : INSCRIPTIONS or et calme, LE SHOW blanc froid et cyan, LE PATRON rouge qui pulse comme une alarme, COUPEZ des éclats dorés. Les LED des bords font une chenille qui accélère avec la tension.
 - **Les pièces 3D** sont faites par `Tools/Blender/assets/live_set.py` (kit `cordon_kit.py`, palette commune, nouvelles pastilles LED ajoutées en fin de palette) ; `Editor/LiveSetArtSetup.cs` les relie à `Resources/Live/LiveSetArt.asset`. Si un fichier manque, le plateau se construit sans lui.
 
+### 16.6 Le Patron en 3D (27 novembre 2026)
+
+Avant, le Patron du live empruntait le corps du Boucher (le boss du solo, un monstre couvert d'ambre). Il a maintenant le sien : **Konrad Vell**, PDG de REGEN, en méchant de télé riche et puissant.
+
+- **Le look** : costume bleu nuit sur mesure, chemise blanche, **cravate en or**, pochette dorée, cheveux plaqués en arrière aux tempes argentées, lunettes fumées cerclées d'or, oreillette, montre en or, et son **pistolet plaqué or** dans la main gauche. Par-dessus le costume, l'**exosquelette prototype REGEN** : plaques blanches comme son armée REGEN-SEC, mais bordées d'or (c'est le patron), lumières cyan REGEN. Un sac d'énergie entre les omoplates (fente cyan dessus, cœur cyan derrière, deux cheminées), deux grosses épaulières, une colonne vertébrale en métal, une ceinture à vérins de hanches, des montants le long des bras et des jambes, des plaques de tibia, des semelles renforcées, et un **gantelet de frappe** sur le poing droit. Deux sangles noires sur la poitrine rappellent le gilet pare-balles de la bible.
+- **Vu d'en haut** (la caméra du live) : deux épaulières blanches cerclées d'or autour d'une tête sombre, le sac blanc à fente cyan derrière, le gantelet blanc à droite, l'éclat doré du pistolet à gauche. L'or reste la touche de l'émission ; pas de rouge (le danger) ni d'ambre (l'infection) sur lui. Quand on le touche, il lâche des éclats blancs, des étincelles cyan et de l'huile sombre (pas de sang).
+- **Ses mouvements** (mêmes noms que le Boucher, l'IA du boss le pilote sans changement) : marche sûre de lui, torse bombé et menton levé ; **Idle**, il balaie son plateau du regard ; **Attack**, une fente profonde et un coup de gantelet dans le sol ; **Windup** (0,75 s avant sa charge), il se fait craquer la nuque, se ramasse derrière son épaulière droite, le sac s'emballe ; **Charge**, il fonce épaule en avant, tête baissée ; **Special** (l'anneau de projectiles), il lève son pistolet doré et tire en l'air, le sac pulse.
+- **Les fichiers** : le script `Tools/Blender/assets/patron.py` (kit `cordon_kit.py`, palette commune, une seule couleur par surface, aperçus `Tools/Blender/previews/patron*.png`) exporte `Art/Characters/Patron.fbx`. `Editor/PrototypeBuilder.Patron.cs` en fait le prefab `Prefabs/Enemy_Patron` et le type `Data/Patron.asset` (les chiffres du boss solo, recopiés à chaque construction : le combat ne change pas), relié à `Resources/Live/LiveSetArt.asset`. C'est fait tout seul quand `Patron.fbx` apparaît, par `Build Prototype Scene`, ou par le menu `Survivor > Live > Construire le Patron (Patron.fbx)` (à relancer si on ajoute ou renomme une animation). Si le modèle manque, le live reprend le corps du Boucher.
+- **Pistes** : l'équipement par paliers de 10 niveaux (essaim de drones, hélicoptère, sérum « Patron Greffé ») n'a pas encore de modèle ; l'exosquelette est porté dès le niveau 1.
+
 **Vérifier le rendu** : menu `Survivor > Live > Captures automatiques de chaque moment` (case cochée), puis lancer le live : chaque moment de chaque manche (inscriptions, show, Patron, COUPEZ podium et classement, grosses alertes) est enregistré en 1080×1920 avec l'interface dans `Captures/live_r{manche}_*.png`.
 
 **Règles pour la suite** : une nouvelle information à l'écran prend une des pièces ci-dessus et une couleur du tableau 16.1, jamais une nouvelle couleur ; on ne met rien d'important sous les commentaires ni au-dessus de y 280 ; rien de saturé dans la bande des candidats.
+
+## 17. Lisibilité des combats quand l'arène est pleine (27 novembre 2026)
+
+Demande du propriétaire, « un point d'honneur » : avec beaucoup de joueurs, « il y a trop d'attaques en même temps, on ne voit plus rien, ça clignote de partout ». Il faut continuer à voir les attaques, mais garder le décor ; comprendre **qui attaque qui, où et quand**, même avec beaucoup d'ennemis ; dynamique, visible et beau.
+
+**Ce qu'on voyait à 24 candidats** (captures du 27/11) : les lames de machette blanches éparpillées partout (on ne savait pas à qui elles étaient), des gerbes jaunes de pompe toutes pareilles, un éclair Tesla tombé de 14 m qui traversait tout l'écran et le titre, des grands anneaux de plus de 4 m qui se superposaient, chaque ennemi qui flashait en blanc à chaque impact, les anneaux des candidats blessés qui clignotaient 4 fois par seconde.
+
+**Les quatre règles** (`Live/LiveClarity.cs`, appliquées par `Core/GameFX.cs`, en live seulement : le solo ne change pas) :
+
+1. **Priorité.** Trois niveaux d'effets :
+   - **Majeur**, jamais coupé ni atténué : le danger (cercles d'alerte, attaques du Patron et des drones, son anneau d'enragement, sa chute), les spectacles des cadeaux, les moments personnels (K.O., relevé, retour par le chat, nouveau palier, arrivée d'un spectateur). Dans le code : `using var _ = LiveClarity.Major();`.
+   - **Attaque** d'un candidat (éclair de tir, balle, traînée, lame, arc électrique, impact, explosion de ses tirs).
+   - **Mineur** : likes, montées de niveau, sang et débris, fumée.
+   Les attaques et les mineurs partagent un **budget par seconde** (flashs, anneaux, étincelles, éclairs, fumées) qui baisse quand l'arène se remplit, et ils rapetissent et pâlissent avec la foule (`LiveClarity.Load` : 0 à 5 candidats debout, 1 à 18 et plus, ou quand les attaques demandent plus de 150 effets par seconde ; lissé sur 0,6 s, il ne saute jamais). Un effet mineur ne remplace jamais un effet majeur encore à l'écran.
+2. **Chaque joueur a sa couleur, ses attaques aussi.** Les tirs, traînées, impacts, arcs Tesla, explosions et le reflet des lames d'un candidat prennent la couleur de son anneau au sol (celle de son pseudo). Suivre une couleur, c'est suivre un joueur ; une étincelle verte sur un ennemi, c'est le joueur vert qui le frappe.
+3. **Sous l'éblouissement.** Les attaques des candidats restent sous le seuil du bloom (luminosité 0,92, seuil 1,0) : elles se lisent sur le sol sans briller par-dessus le décor. Seuls le danger et les spectacles brillent. Pas de grande onde (plus de 4 m) en dehors du danger et des spectacles.
+4. **Rien ne clignote.** Un ennemi flashe en blanc au plus 3 fois par seconde (une pulsation, plus un stroboscope) ; l'anneau d'un candidat blessé gonfle doucement vers le rouge au lieu de clignoter ; un coup reçu fait virer son anneau au rouge 0,35 s (on voit qui se fait attaquer, sans rien ajouter par-dessus) ; la foudre de la Tempête électrique tombe de 3,2 m au lieu de 14 ; la machette n'a plus de contour sombre (`M_CordonDecor`).
+
+5. **Rien ne tremble.** La caméra du live ne tremble plus jamais (caméra de plateau fixe) : les tremblements, déclenchés en continu par les explosions des candidats, faisaient vibrer toute l'image et tous les noms (ils suivent la caméra). Le Patron ne clignote plus avant ses attaques : lueur ambrée fixe, puis blanc fixe pour le dernier tiers. Le texte « À CE RYTHME… » garde sa taille (seule sa couleur pulse). Les anneaux au sol restent sous l'éblouissement pour garder la couleur du joueur.
+
+**Ce qui ne change pas** : les dégâts, portées, vitesses et cadences (rien de gameplay), le solo, les cercles d'alerte.
+
+### 17.1 Chaque spectateur retrouve son perso (27 novembre 2026)
+
+Demande du propriétaire : « le spectateur doit pouvoir repérer son perso à chaque fois, sinon c'est sûr ils vont pas rester ». Avant, au-delà de 15 candidats, seuls 5 noms s'affichaient : un spectateur qui regardait sans écrire ne voyait jamais le sien. Règles (`Live/LiveHUD.Tags.cs`), en plus des priorités existantes et jamais coupées par elles :
+
+- **La présentation** : les 4 premières secondes de chaque SHOW, TOUS les noms (sans bulle ; les « ÉCRIS POUR TE RELEVER » restent).
+- **Petite arène** (8 candidats ou moins) : tous les noms en permanence.
+- **Chaque action allume ton nom** : écrire, offrir, être appelé allume le nom au moins 2,5 s, même arène pleine (seules les bulles de texte restent plafonnées).
+- **L'appel** : 2 places (3 au-delà de 15 candidats) font tourner les noms des candidats nommés le moins récemment, 2,5 s chacun : sans rien faire, chacun voit son nom revenir environ toutes les 20 s à 24 candidats.
+- **Tapoter** : le nom et son « x1,6 » 2,5 s, puis 7 s de repos (4 tapoteurs nommés à la fois au plus).
+- **Plafond** : au-delà de 15 candidats, jamais plus de 12 noms à la fois (les K.O. non comptés).
+- Le nom est écrit dans la couleur de l'anneau du joueur : nom, anneau et tirs ont la même couleur.
+
+### 17.2 Le moniteur du plateau et les zones safe (27 novembre 2026)
+
+Demande du propriétaire : « intégrer dans le décor un écran qui affiche les infos de la partie », « bien intégré, on ne doit pas sentir que c'est ajouté », « faire attention aux zones safe », « un maximum d'infos utiles, rien d'inutile », « que ça libère de l'espace visuel ».
+
+**Les zones safe** (`LiveSafeZone` dans `Live/LiveScreen.cs`, image 1080×1920, origine en haut à gauche) : ce que TikTok recouvre, à mesurer au premier live et à corriger là, une seule fois :
+- en-tête (nom de la chaîne, spectateurs) : y 0-280 ;
+- bandeaux de combos de cadeaux : x 0-540, y 1000-1200 ;
+- commentaires : x 0-756, y 1150-1750 (les 70 % gauche du bas) ;
+- barre de saisie et boutons : y 1750-1920.
+Tout ce qui doit être lu se place hors de ces rectangles (`LiveSafeZone.IsSafe`).
+
+**Le moniteur** (`LiveScreen`) : un vrai moniteur de plateau sur pied, dans le tiers droit de la fosse (x 758-1072, y 1414-1746, à droite des commentaires), posé par `LiveStage.BuildPit`. C'est un objet du décor (cadre 3D, pied, lignes de balayage) dont l'écran est net comme le HUD (1 unité = 1 pixel de l'image). Règles de lecture sur téléphone : chaque ligne fait au moins 40 px, une seule info courte par ligne, les noms sont coupés à 10-12 caractères avec « … », un titre long passe sur deux lignes coupées à l'espace du milieu, jamais au milieu d'un mot. Ce qu'il montre, par priorité :
+1. **Un moment** (4 à 6 s, 4 en attente au plus) : un gros cadeau (« MERCI ! », le pseudo dans sa couleur, le cadeau, l'effet), l'audimat plein, une arrivée ou une montée de rang d'un habitué.
+2. **Les K.O.** pendant un combat : tous, par pages de 4 qui tournent toutes les 2,5 s (« 9 K.O. · 1/3 »), ceux qui n'ont pas encore écrit d'abord ; un K.O. qui a écrit passe en menthe avec son compte à rebours (« lea_92 3 s »).
+3. **Sinon** : « ÉCRIS / POUR JOUER » et le nombre de joueurs (ou en attente).
+
+**Ce que ça a libéré** : plus de grosse bulle rouge « ÉCRIS POUR TE RELEVER » au milieu de l'arène (le K.O. garde juste son nom et « K.O. » au-dessus de lui, et les étiquettes K.O. tournent aussi), plus de carte d'alerte posée sur le tableau des scores pour les gros cadeaux (le moniteur remercie, le bandeau du haut porte la ligne ; la carte ne sert plus que si le moniteur n'existe pas). La caméra sur pied et la grue de la fosse ont été déplacées pour ne jamais passer devant l'écran.
+
+**Ajouter un écran** : `LiveScreen.Build(parent, camera, rectangle de l'image, matériau du cadre, false)` avec un rectangle hors des zones TikTok ; pour un nouveau type d'info, un moment se pousse avec `LiveScreen.Pit.Moment(titre, couleur, nom, couleur du nom, ligne 1, ligne 2, secondes)`.
+
+**Réglages** : budgets et facteurs en haut de `LiveClarity.cs` (`Rates`, `Shrink`, `Dim`, `Thin`, `AttackHdr`) ; `Enemy.LiveFlashGap` ; `TeslaWeapon.liveStrikeHeight`.
+
+## 18. Version 6 : c'est le chat qui fait gagner (27 novembre 2026)
+
+Demande du propriétaire : « le Patron ne doit pas gagner ou perdre tout le temps. Si les spectateurs ne sont pas actifs, s'ils n'aident pas assez, il n'y a pas de victoire. Ce sont leurs interactions qui décident. Adapté au nombre d'inscrits : à 2, on ne met pas autant d'ennemis qu'à 10 000. Proportionnel, mais avec une vraie difficulté. Sinon les gens regardent et partent. »
+
+### 18.1 Le Patron : plus de « dureté cachée », c'est l'activité qui décide
+
+- **Avant** : une dureté cachée montait après une victoire du chat et baissait après une défaite (section 15). Résultat : environ deux victoires sur trois, **quoi que fasse le chat**. Supprimée.
+- **Maintenant** : à l'atterrissage, le Patron mesure pendant 4 s (jusqu'à 8 s avec 1 ou 2 candidats) les dégâts du chat **sans les boosts** (likes, cadeaux, rage divisés). Puis son armure est réglée une fois : sans aucun boost et sans aucun K.O., il faudrait au chat **1,2 fois le temps qui reste** pour le faire tomber (+0,05 par niveau du Patron, 2 au plus). Un chat qui ne fait que regarder **perd** ; les K.O. s'ajoutent (un chat passif a la moitié de ses candidats à terre pendant le combat).
+- **Ce qui fait gagner** : les likes (tir jusqu'à x2 pour celui qui tapote, l'audimat), les messages (les K.O. se relèvent, les blessés se soignent), les cadeaux (boosts et spectacles).
+- **Le niveau reste la progression visible** : +1 après une victoire du chat, −1 après une défaite. Un chat très actif monte haut (le record), un chat normal se stabilise autour du niveau 3-4.
+- **Les cadeaux ne décident jamais seuls** : les spectacles prennent au plus 25 % de la vie du Patron par manche (corrigé : son armure cachée faussait ce plafond), et la RAGE d'équipe offerte par les cadeaux est limitée à 20 s par manche. Un cadeau ne rend jamais la manche suivante plus dure (la mesure ignore les boosts ; seul le niveau, gagné par une victoire, monte).
+- Si une rafale énorme (cadeaux, raid) lui retire plus de 30 % pendant sa mesure, il est mesuré tout de suite : il y a toujours un combat.
+
+### 18.2 Écrire garde ton perso en vie
+
+| Situation | Tu écris dans le chat | Limite |
+|---|---|---|
+| Ton perso est K.O. | **Il se relève** avec la moitié de sa vie (son anneau s'allume, ton message s'affiche) | une fois toutes les 15 s ; si tu écris pendant l'attente, il se relève dès qu'elle est finie (« DEBOUT DANS 6 s ») |
+| Ton perso est debout | **Il récupère un quart de sa vie** | une fois toutes les 10 s |
+| Tout le chat est K.O. | **7 s pour écrire** (« TOUT LE CHAT EST K.O. — ÉCRIVEZ ! 5 ») : chaque message relève son perso tout de suite, sans attente | sinon le Patron gagne |
+
+Un spectateur qui n'écrit pas reste à terre (jusqu'à l'audimat, un cadeau ou la manche suivante) : son perso ne tire plus, le chat fait moins de dégâts.
+
+### 18.3 Une difficulté à la taille du chat
+
+- **Ennemis sur scène** : proportionnels aux candidats debout (0,8 par candidat au début du show, 1,9 à la fin, 0,56 pendant le Patron), **3 au moins**. 2 candidats = 3 ennemis, 24 = 45.
+- **Hordes** : 1,9 corps par candidat debout (+5 % par niveau), de 4 à 48.
+- **Attaques du Patron** (et frappes de drone du show) : toutes les 4,5 s × √(12 / candidats debout), de x0,85 à x2,2 : 2 candidats en reçoivent une toutes les ~10 s, 24 toutes les ~4 s. Largage : 2 soldats, 4 à partir de 14 candidats. Conteneur : un demi-infecté par candidat (3 à 8). Ses propres coups : x0,6 à 1 candidat, plein à partir de 9.
+- **Grosse audience (10 000 spectateurs)** : 24 candidats à l'écran au plus ; le boost de likes est par candidat (x2 au plus) ; l'audimat suit le rythme des likes **sans plafond** (avant : 6 000 likes, rempli toutes les quelques secondes par une grosse audience) et ne se déclenche qu'une fois toutes les 25 s ; RAGE des cadeaux limitée (18.1).
+- **Les likes comptent plus** : x2 dès 9 likes par seconde (avant 12) ; audimat plein en ~30 s de combat (avant 40), RAGE 10 s (avant 8).
+
+### 18.4 L'enjeu à l'écran
+
+- **Sous la barre du Patron**, une ligne dit où va le combat (`Live/LiveHUD.Stakes.cs`) : pendant sa mesure « SANS VOS LIKES, IL GAGNE — TAPOTEZ ! » (rose) ; puis « À CE RYTHME : IL TOMBE ! » (menthe), « À CE RYTHME : C'EST SERRÉ — TAPOTEZ ! » (rose), « À CE RYTHME : IL S'EN SORT — TAPOTEZ ! » (rouge, qui pulse). Quand des candidats sont K.O., l'appel alterne avec « ÉCRIVEZ ! ». Calcul : la vie qui lui reste ÷ les dégâts qu'il prend vraiment (lissés sur 3 s) ÷ le temps restant, avec une marge pour ne pas clignoter.
+- **Pendant le show**, la même ligne n'apparaît que s'il y a des K.O. : « 3 K.O. — ÉCRIVEZ POUR VOUS RELEVER ».
+- **Au-dessus des K.O.** (les 5 derniers tombés) : leur pseudo « K.O. » et une bulle rouge « ÉCRIS POUR TE RELEVER », ou menthe « DEBOUT DANS 6 s ».
+- **Les annonces** : « QUE LE SHOW COMMENCE ! · K.O. ? ÉCRIS DANS LE CHAT POUR TE RELEVER », « LE PATRON ARRIVE · SANS VOS LIKES ET VOS MESSAGES, IL GAGNE ! ». Le Patron chambre quand il s'en sort (« Pas de likes ? Le Patron s'en sort. ») et râle quand un candidat se relève.
+- **Les inscriptions et le bandeau** apprennent les règles : TAPOTE (« sans likes, le Patron gagne »), RÉÉCRIS (« K.O. ? tu te relèves »), CADEAU.
+
+### 18.5 Le simulateur et les mesures
+
+- `LiveSimulator.activity` (touche **F10**) : **PASSIF** (ils s'inscrivent, puis rien), **NORMAL** (un quart des joueurs tapote, un message toutes les 2,5-5 s, la moitié des K.O. réécrivent en 2-8 s, une rose de temps en temps, un cadeau moyen rare), **TRÈS ACTIF** (60 % tapotent, un message par seconde, 9 K.O. sur 10 réécrivent en 1-4 s, cadeaux de tous les paliers). Il tourne au temps du jeu (un test en x4 voit le même chat qu'en x1). `midRoundExtra` = 0 garde l'arène à `autoTarget` pour un test.
+- **Mesures du 27/11** (x4, puis une manche en x1 ; niveau remis à 1 à chaque scénario) :
+
+| Scénario | Résultat | Combat |
+|---|---|---|
+| Passif, 16 | Patron 2/2 | il garde 63-67 % de sa vie ; la 2e fois tout le chat K.O. à 40 s |
+| Normal, 16 | chat 4/6 | 37-42 s ; défaites au niveau 3 (de justesse) et 4 (17 % restants) |
+| Très actif, 16 | chat 3/3 | 24-31 s (niveaux 1 à 3) |
+| Normal, 3 | chat 2/3 | 17 s, 39 s ; défaite au niveau 3 (41 % restants) |
+| Très actif, 3 | chat 2/2 | 9 s, 21 s (beaucoup de cadeaux pour 3 joueurs) |
+| Passif, 3 | Patron 1/1 | tout le chat K.O. à 18 s, 96 % restants |
+| Normal, 24 | chat 3/3 | 33-44 s (niveaux 1 à 3) |
+| Normal, 16, en x1 | chat 1/1 | 44 s (une seconde avant la fin) |
+
+Chaque manche écrit une ligne `[SURVIS] manche N : ...` (durée du combat, vie restante, debout en moyenne, boost moyen, part des spectacles, K.O., relevés par le chat, soins) et `[SURVIS] Patron mesuré : ...`.
+
+## 19. Version 7 : studio pro, fans mis en avant, prêt pour le premier live (27 novembre 2026)
+
+Demande du propriétaire : « que ce soit épuré, qu'on arrive à tout lire, des marges, un rendu de vrai studio » ; « les abonnés et ceux qui mettent des cadeaux mis en avant » ; « à la fin, des classements : top abonnés, top non-abonnés, un classement général » ; « on lance le premier live ce soir ».
+
+- **Grille et typographie** (`LiveHUD.Style.cs`) : marges 48 px, espacements 8/16/24/32/48, cartes avec 24 px de marge intérieure, titres 56-72, texte courant ≥ 32, jamais sous 24. Au plus 3 blocs par écran.
+- **Inscriptions** (`LiveHUD.Menu.cs`) : un seul point focal, « ÉCRIS DANS LE CHAT » ; la liste des inscrits grandit (1, 2 puis 3 colonnes) ; une carte d'aide tourne toutes les 5 s (en combat / cadeaux / ton arme).
+- **Fans** (`LiveHUD.Fans.cs`, `LiveHUD.Tags.cs`) : badge doré sur le nom (contrat, cadeau du soir, follow du soir, habitué), liseré doré pour contrats et donateurs, lignes d'arrivée des soutiens, « MERCI À NOS SOUTIENS » aux inscriptions. Hook vocal prévu : `LiveHUD.FanAnnounced` (pas encore branché).
+- **COUPEZ en 15 s, 3 pages** : PODIUM, CLASSEMENT (la manche), LE LIVE (classement général par tués depuis le début du live, à partir de la manche 2, + un tableau qui tourne : top abonnés / top donateurs / top non-abonnés avec « rejoins le fan club »). « Abonné » = suit le compte ou fan club / Super Fan (`IsAbonne`).
+- **Lisibilité** : plus de tremblement de caméra en live (`CameraFollow.Shake` ignoré), plus de textes qui battent fort (audimat, chrono, compte à rebours, cœurs des likes adoucis), étiquettes de noms qui glissent au lieu de sauter, plafond d'étiquettes en arène pleine et étiquettes écartées du Patron (section 17).
+- **Prêt pour le live** (`LiveMode.cs`, `Platforms/*`, `Docs/PremierLive.md`) : faux spectateurs verrouillés dès qu'une vraie plateforme est réglée (Ctrl+F12 pour un test), touches F2 (panneau opérateur), F6 (passer au moment suivant, `LiveRound.SkipPhase`), F7 (son) ; fenêtre 9:16 à la taille de l'écran ; noms « fantaisie » ramenés en lettres simples ; checklist pas à pas dans `PremierLive.md` (copiée à côté de l'exe).
+
+## 20. Version 8 : on s'inscrit avec son arme, et les joueurs se battent entre eux (27 novembre 2026)
+
+Demande du propriétaire : « le mec qui veut s'inscrire choisit son arme : tu nommes l'arme et ça t'inscrit avec », « une fois inscrit, si tu envoies une arme, tu changes d'arme, ça t'inscrit pas deux fois », « des trucs pour être au top du classement, que les gens soient meilleurs que les autres », « que le niveau de dopamine soit au max, que ce soit addictif », « que ça fasse la promotion du jeu qui va sortir ».
+
+### 20.1 S'inscrire = écrire son arme
+
+- **Pour jouer, on écrit le nom d'une arme**, n'importe où dans le message : « pompe », « je prends le revolver », « go machette ! », ou un emoji 🔫 (revolver), 🔪 🗡 ⚔ (machette), ⚡ (tesla), 💥 (pompe). Synonymes : pistolet, flingue, gun, glock, sniper, kalash, ak47 (ak, ak-47), m4, m16, mp5, mitraillette, mitrailleuse, uzi, famas, carabine ; fusil, shotgun, bazooka, roquette, grenade, explosif, dynamite, rpg ; couteau, poignard, katana, épée, hache, sabre, lame ; éclair, foudre, élec, électrique, taser. « pas la pompe » ne compte pas.
+- **Un message sans arme n'inscrit pas.** Le bandeau répond au spectateur par son nom : « pseudo : ÉCRIS TON ARME POUR JOUER · POMPE · REVOLVER · MACHETTE · TESLA » (une ligne toutes les 8 s au plus, une fois par minute pour le même spectateur).
+- **Un cadeau inscrit toujours** (avec l'arme de son profil, sinon une arme tirée de son identifiant). Un spectateur déjà venu dans ce live (sa place reprise parce qu'il ne faisait rien) revient avec n'importe quel message.
+- **Inscrit, on change d'arme en l'écrivant** : tout de suite, même en plein combat, **au même niveau** (on ne perd rien). Le message doit commencer par l'arme ou être court (4 mots au plus) : une longue phrase qui parle d'une arme ne change rien. Pendant le combat, 8 s au moins entre deux changements (un mot écrit pendant l'attente est gardé : « POMPE dans 5 s »). Jamais deux inscriptions.
+- **Réglage** : `"inscriptionParArme": false` dans `survis_config.json` revient à l'ancienne règle (tout message inscrit).
+- **À l'écran** : la carte dorée des inscriptions dit « ÉCRIS TON ARME » / « pompe · revolver · machette · tesla » ; le bandeau « POUR JOUER, ÉCRIS TON ARME : … » ; le moniteur du plateau « ÉCRIS / TON ARME ».
+
+### 20.2 Les joueurs les uns contre les autres (`Live/LiveRivalry.cs`)
+
+Tout se gagne en jouant (tués, likes, messages) : aucun cadeau ne décide d'une rivalité, personne ne sabote personne (règles TikTok, section 14.5).
+
+| Mécanique | Comment ça marche | Ce qu'on voit |
+|---|---|---|
+| **La guerre des armes** | À chaque manche, chaque arme marque ses tués ÷ ses joueurs (un joueur seul compte pour 2). L'arme gagnante donne **+1 niveau** à tous ceux qui la tiennent au début de la manche suivante (changer d'arme pendant les inscriptions pour rejoindre le camp gagnant, c'est permis). | À mi-show : « GUERRE DES ARMES : LA POMPE MÈNE » ; au COUPEZ, sur le moniteur : « LA POMPE GAGNE LA GUERRE DES ARMES » ; aux inscriptions : « LES POMPE ONT GAGNÉ · +1 NIVEAU CETTE MANCHE ». |
+| **Les séries** | Tués sans tomber. 25 = EN FEU, 50 = INARRÊTABLE, 100 = LÉGENDAIRE (au premier test, le meilleur d'une manche faisait 110 à 170 tués, le 5e environ 70). Un K.O. remet la série à zéro : rester debout (likes, messages) compte pour toi, pas seulement pour l'équipe. | Bulle sur le perso à chaque palier, ligne au bandeau à 50, moment sur le moniteur à 100 ; le Patron chambre quand une série de 30 ou plus s'arrête ; « MEILLEURE SÉRIE » au COUPEZ. |
+| **Le classement qui bouge** | Le premier change (15 tués au moins, une annonce toutes les 7 s au plus). | « pseudo PASSE 1er · devant X », « pseudo VEUT LA COURONNE » quand il dépasse le couronné, bulle « 1er ! ». |
+| **Le record perso** | Battre son meilleur score d'une manche (20 tués au moins avant). | Bulle « RECORD PERSO ! », ligne au bandeau. |
+| **Les duels** | « duel @pseudo » (ou « défi », « vs », « 1v1 », « battle ») : le plus de tués jusqu'à la fin de la manche (demandé pendant le COUPEZ : toute la manche suivante). « revanche » relance le dernier adversaire. Égalité départagée par les dégâts sur le Patron. 4 duels à la fois au plus, un duel par joueur, une demande toutes les 20 s. Le pseudo est cherché dans le nom affiché et dans le @ TikTok, sans majuscules ni accents, ou par un début unique. | « DUEL ! A DÉFIE B », bulles « DUEL vs B » puis « DUEL 12-9 » quand l'avance change ; au COUPEZ « A GAGNE LE DUEL · 23-17 contre B » (le premier sur le moniteur). Gagnés et perdus gardés dans le profil. |
+| **Le ticket d'or** | Au début de chaque show, un joueur qui a écrit ou liké pendant les inscriptions est tiré au sort (3 candidats au moins ; pas le couronné, pas deux fois de suite). Les nouveaux et ceux qui n'ont rien donné ont 2 fois et 1,5 fois plus de chances : c'est le jackpot des joueurs gratuits, et une raison d'écrire à chaque manche. | **GÉANT 10 s et arme +2**, « TICKET D'OR » sur le moniteur, bulle sur le perso. |
+| **Le roi du tapotage** | Le plus de likes pendant le combat de la manche (30 au moins). | « ROI DU TAPOTAGE : pseudo · 1 240 likes » au COUPEZ. |
+
+- **Les nouvelles passent par les tuyaux existants** (`LiveGifts.News`) : une petite = une ligne du bandeau, une grosse = un moment sur le moniteur du plateau (« BRAVO ! pseudo »). Une ligne toutes les 2,6 s au plus (les plus importantes d'abord, 4 en attente au plus), un moment de moniteur toutes les 5 s au plus. Les pseudos sont modérés (`ChatFilter.Name`). En éditeur, chaque nouvelle s'écrit aussi dans la Console (`[SURVIS] rivalité …`).
+- **Le profil garde** (`LiveProfile`) : `duelWins`, `duelLosses`, `bestStreak`, `warWins`.
+- **L'équilibre des armes** (section 15) ne compte pas un joueur qui a changé d'arme pendant le combat.
+
+### 20.3 Les cadeaux
+
+- **Tous les cadeaux TikTok marchent** : ils sont classés par valeur en pièces (section 14.2), donc les centaines de cadeaux du catalogue, et les nouveaux, sont pris en compte sans liste à tenir.
+- **Ce que le cadeau fait pour TOI passe en premier** dans les textes (le classement, c'est là que ça se joue) : BOOST « ton arme +1, tir x2 », GÉANT « ton perso géant, arme +3 », FRAPPE ORBITALE « ton arme +6, laser pour tous », BOMBARDEMENT « ton arme ultime, bombes », STAR « tenue d'or, écran rasé » ; la carte des inscriptions dit « CADEAU : ton perso plus fort ».
+
+### 20.4 La promo du jeu
+
+- `"promo"` dans `survis_config.json` : une phrase au bandeau pendant les inscriptions, une manche sur deux (par défaut « SURVIS ARRIVE SUR MOBILE · ABONNE-TOI » ; vide = rien).
+- **Idées à valider par le propriétaire** (rien n'est promis à l'écran tant qu'il n'a pas décidé) : les 10 meilleurs du mois ont leur pseudo sur le mur des légendes du vrai jeu ; une tenue « vétéran du live » offerte à la sortie aux habitués ; un code à la fin de chaque live.
+
+### 20.5 Finitions avant le premier vrai live (28 novembre 2026, nuit)
+
+Demande du propriétaire : « c'est dans les détails que tout se joue », « que ça lag pas », « que tout soit jouable ».
+
+- **Les inscriptions alignent les persos en bas de la bande** (`LiveArena.LineupShare`, 30 % du bas) : les cartes INSCRITS et CADEAUX couvrent le haut de la bande jusqu'à y ≈ 1000, et avec 2 joueurs, l'un était caché derrière une carte. Au début du show, chacun remonte vers sa place sur toute la bande (`BeginShow`). Un nouveau venu pendant les inscriptions arrive aussi en bas (`FreeSpot`).
+- **Lecture des armes** : un emoji ne change l'arme que dans un message court (4 mots au plus) ; un @pseudo n'est jamais lu comme une arme (« duel @glock_92 », « @tesla_queen ») ; « pas d'épée », « sans l'éclair », « pas ma pompe » ne donnent pas l'arme (les petits mots gardent le « pas »).
+- **Textes** : « LE REVOLVER GAGNE », « LE TESLA » (plus « LA REVOLVER ») ; « ÉQUIPE POMPE : +1 NIVEAU CETTE MANCHE » ; le ticket d'or n'est annoncé que s'il peut être tiré (3 candidats au moins) ; « PREND LA TÊTE » sort enfin (le premier meneur à 15 tués) ; les sous-titres du moniteur tiennent en 16 caractères (« série de 100 », « vs pseudo », « GUERRE DES ARMES ») ; « 106 ATTENDENT » au lieu de « 106 EN » coupé ; le moniteur suit la manche au-delà de 15 ; les duels passent avant la guerre des armes sur le moniteur.
+- **Fluidité** : le panneau opérateur affiche « LE JEU RAME » sous 45 images/s, et `Player.log` reçoit une ligne « Fluidité » par minute (images/s, pire image, à-coups) et une ligne par à-coup de plus de 0,25 s. Mesuré dans SURVIS.exe sur le PC du propriétaire (i7-10700K, RTX 3080), arène pleine (24 candidats) : 60 images/s stables, pire image 17 à 42 ms après la première minute.
+- **Profils** : enregistrés de force en quittant (Alt+F4 juste après une manche perdait la dernière manche).
+- **Le Patron se lit d'en haut et reste dans l'image** : 1,45 fois son modèle au lieu de 1,9 (4,5 m, 2,2 candidats ; à 1,9 sa tête montait jusqu'à l'AUDIMAT et le bord droit le coupait). Sa zone (`LiveArena.PatronZone`) vient de sa taille mesurée sur son modèle à chaque atterrissage (`LiveRound.MeasurePatronBody`) : son corps entier (tête, épaulières, bras) reste sous le HUD (y ≥ 634), à 24 px des bords, ses pieds au-dessus des commentaires. Ses coups dépassent sa taille debout (gantelet, pistolet levé, fente) : marges x 1,35 sur les côtés, x 1,12 en hauteur. Mesuré sur son maillage animé projeté toutes les 0,25 s d'un combat entier : x 49 à 774, y 641 à 1207 (avant : jusqu'à −45 et 1113, et y 603 sous le HUD). Son matériau du live (`LiveRound.PatronLook`) : liseré et contour dorés, un peu plus de lumière sur ce qui regarde le ciel (tête, épaulières), costume bleu nuit lisible ; la lueur de ses préparations d'attaque (14 % du combat) est dorée, plus ambrée (l'ambre, c'est l'infection). Erreur « Concave Mesh Colliders » à chaque arrivée d'un candidat corrigée (`Candidate.Decal`).
+- **Les noms de la présentation ne se chevauchent plus** (`LiveHUD.Tags`) : au-delà de 12 candidats, la présentation montre les noms en deux moitiés de 2,5 s (3,3 s pour la première, sous le jingle), les voisins jamais dans la même moitié (d'après les places où ils vont) ; seul l'écart du nom à son perso glisse (le nom suit son perso sans retard) ; un nom garde son côté d'un voisin au lieu de sauter par-dessus ; un glissement qui passerait sur un autre nom rattrape d'un coup. Mesuré à 24 candidats, toutes les 0,1 s des 7 premières secondes : 4 instants sur 64 avec deux pastilles qui se touchent (avant : presque tous, jusqu'à 4 paires). Les noms poussés hors du Patron ne retombent plus sur un autre nom (on évite le Patron, puis on écarte ; un nom arrêté par le bord de l'image n'est plus caché pour 1 px ; une petite arène garde tous ses noms ; une arène pleine cache aussi le nom d'un K.O. collé au Patron, le moniteur les liste tous), et un nom trop long (« MVP zoedu13 NIV 20 RAGE ») perd le bonus, puis le niveau, puis « MVP » au lieu de déborder.
+- **Le bandeau** : une ligne trop longue pour tenir en 24 px perd ses dernières parties « · … », jamais un mot coupé (`FitStripLine`). « pseudo : ÉCRIS REVOLVER, POMPE, MACHETTE OU TESLA » répond à qui écrit sans arme (aussi un « duel @x » d'un non-joueur), après les séries et records. « DUEL ! A DÉFIE B », « A GAGNE LE DUEL · 23-17 contre B », une égalité gagnée aux dégâts sur le Patron le dit (« A GAGNE LE DUEL 7-7 : PLUS DE DÉGÂTS AU PATRON », moniteur « dégâts Patron »), « ROI DU TAPOTAGE : pseudo · 1 240 likes ».
+- **Armes** : sniper, kalash, ak47, ak, m4, m16, mitraillette, mitrailleuse, uzi, famas, carabine = revolver ; bazooka, roquette, grenade, explosif, dynamite, rpg = pompe.
+- **Inscriptions** : le premier inscrit d'une arène vide a 15 s au moins avant le show (avant : 2 s, il ne voyait jamais son nom avec le délai de TikTok) ; « +33 EN ATTENTE » au lieu de « +33 AUTRES » quand ce sont des spectateurs en attente.
+- **Rien ne dépasse** : la bande grise du moniteur du plateau et celle du mur LED sont coupées à leur écran ; la ligne du mur LED rétrécit pour rester entre ses poteaux (« MA|NCHE ») ; pendant le COUPEZ le moniteur annonce la manche suivante ; une ligne du moniteur trop longue (13 caractères à sa plus petite taille) est coupée après un mot entier (« GUERRE DES A… » devient « GUERRE / DES ARMES » en titre, puis « MACHETTE », « GAGNE ») ; les légendes de la page LE LIVE ont une plaque sombre. Les LED du plateau respirent lentement pendant le Patron (elles clignotaient une fois par seconde). F6 dit pourquoi il ne fait rien (combat du Patron, personne d'inscrit, pause).
+- **Vérification finale** : les annonces d'attaque du Patron (« LARGAGE ! ») ne se fondent plus dans le top 3 ou sa phrase en disparaissant (on lisait « LA8GA2E! » pendant 0,4 s) : ce qu'elles couvrent revient une fois l'annonce partie (`LiveHUD.UpdateFight`). Le bouclier d'un candidat s'éteint doucement au lieu de clignoter 5 fois par seconde à la fin (`Candidate`). `PremierLive.md` et « LANCER LE LIVE.txt » : F1 (les attaques du Patron ne partent plus seules), F6, « LE JEU RAME », la réponse du bandeau à « salut », les 15 s du premier inscrit.
+
+## 21. Le commentateur (28 novembre 2026, début)
+
+Demande du propriétaire : « commence à mettre en place le commentateur ». Une **voix off d'émission**, comme une chaîne de sport : elle dit à voix haute ce qui compte. Ce n'est **pas** le Patron (ses répliques restent à l'écran) et elle **ne lit jamais les messages du chat**, seulement les pseudos, modérés (`ChatFilter.Name` ; un pseudo masqué n'est pas prononcé).
+
+- **La voix** (`Live/LiveVoice.cs`) : les voix françaises de Windows (Julie, Paul, Hortense), rien à installer, rien d'envoyé sur Internet. Un PowerShell caché tourne pendant tout le live et fabrique chaque phrase en 70 à 150 ms ; Unity la joue sur sa propre source, donc **F7 la coupe avec le reste du jeu** et LIVE Studio l'entend comme le jeu. Pendant qu'elle parle, les petits bruitages baissent (`SFX.VoiceDuckUntil`). Si la voix ne démarre pas, le jeu continue sans elle et le panneau opérateur l'écrit.
+- **Ce qu'elle dit** (`Live/LiveCommentator.cs`) : chaque manche (les règles à la manche 1 puis toutes les 3 manches, sinon le score), « que le show commence », l'arrivée du Patron, le résultat et le score, la couronne et ses tués ; pendant le combat du Patron : « c'est serré, tapotez », « il vacille », « dix secondes » ; tout le chat K.O. ; l'audimat plein ; les cadeaux par palier (GÉANT, FRAPPE ORBITALE, BOMBARDEMENT, STAR), le fan club, les abonnements, les raids ; les bienvenues, petits cadeaux et follows **regroupés** (« Merci lea, max et 3 autres ») ; les annonces des soutiens (`LiveHUD.FanAnnounced`) ; la rivalité (tête du classement, séries, duels, ticket d'or, guerre des armes) via `LiveCommentator.Rivalry`.
+- **Elle reste discrète** : une phrase à la fois, un silence après chaque, un budget de parole par minute, une phrase qui attend trop est abandonnée, jamais deux fois la même de suite (chiffres en 21.2). **F11** : NORMAL → DISCRET (manches, résultats, gros cadeaux, tout le chat K.O.) → COUPÉ.
+- **Réglages** (`survis_config.json`) : `commentateur` (`normal`, `discret`, `coupe`), `voixCommentateur` (`Julie`, `Paul`, `Hortense`), `volumeCommentateur` (0 à 1), `debitCommentateur` (1 = normal).
+- **Live sans surveillance (28 novembre, avant une journée entière de live pendant que le propriétaire est au travail)** :
+  - chaque phrase dite est écrite dans `Player.log` avec l'heure, aussi dans l'exe : c'est le seul moyen de savoir après coup ce que la voix a dit ;
+  - la voix ne renonce plus définitivement après 2 plantages dans la journée : le compteur repart à zéro quand elle a tenu 5 minutes ;
+  - si le programme de voix est bloqué (pas mort) plus de 12 s, il est relancé (60 s laissées au premier démarrage, plus lent après un redémarrage du PC) ; s'il a quand même renoncé (3 plantages de suite), il réessaie 10 minutes plus tard ;
+  - le jeu empêche la veille de Windows et l'extinction de l'écran tant qu'il tourne (LIVE Studio ne capte plus rien sinon), sans changer aucun réglage de Windows ;
+  - `LANCER_SANS_SURVEILLANCE.cmd` à côté de l'exe le relance 10 s après s'il se ferme (heures dans `relances.log`) ;
+  - la file d'attente se vide des spectateurs partis (rien fait de toute la manche), qui sinon prenaient des places et poussaient dehors les vrais joueurs ;
+  - un pseudo avec un lien ou un numéro de téléphone est masqué comme une insulte (`ChatFilter.Name`), sauf le pseudo par défaut de TikTok (« user » + chiffres) ;
+  - les noms dits par la voix dans les annonces des soutiens passent par la même prononciation que le reste (`LiveCommentator.Spoken`), un nom masqué n'est pas dit.
+- **Essai dans SURVIS.exe fait le 28 novembre (05:52)** avec `bridge.js --fake` : la voix démarre, parle, et tourne à 60 images/s.
+- **Mixage et prononciation (28 novembre, après « on entend pas top »)** :
+  - **la voix** passe par une chaîne de studio à chaque phrase (`Audio/VoiceDsp.cs`, hors de l'image) : coupe des graves sous 95 Hz et du décalage du moteur, moins de « carton » vers 280 Hz, plus de présence vers 3 kHz (on comprend mieux sur un téléphone), dé-esseur, compresseur doux, silences du début et de la fin coupés (0,7 s de moins par phrase), passage propre à 48 kHz, et **toutes les phrases au même niveau** ;
+  - **les bruitages du live sont réglés au niveau mesuré**, plus à l'oreille : la voix au-dessus, puis les grands moments (horde, Patron, alertes) 2 à 4 dB dessous, les explosions, puis les tirs de la foule tout en bas. Avant, le rugissement du Patron passait 11 dB au-dessus de la voix. Pendant que la voix parle, tout le reste **descend en douceur** (-8 dB pour les petits bruits, -4 dB pour les grands moments) et remonte en 0,4 s, sans à-coup ;
+  - **un limiteur général** (`Audio/MasterBus.cs`) sur la sortie : le son du jeu ne sature jamais, même quand tout tombe en même temps, et ne monte jamais avec le temps ;
+  - **les pseudos** sont dits comme un animateur les dirait (`Live/LiveSpeech.cs`) : « yanis2k8 » → « Yaniss », « ilyes_ttv » → « Iliesse », « max_off » → « Max », « zoe92 » → « Zoé 92 », « maaaax » → « Max » ; les étiquettes (ttv, tv, fr, off, yt, xx...) et les chiffres en vrac disparaissent, les majuscules ne sont plus épelées ;
+  - **les mots du jeu** sont réécrits pour la voix française : « chat » → « tchate » (sinon elle dit « le chat » l'animal), « likez » → « laïkez », « follow » → « folo », « show » → « chô », « K.O. » → « kao », « fan club » → « fane cleub », « 1 manche » → « une manche ». Vérifié avec la reconnaissance vocale de Windows, pas encore à l'oreille.
+- **Pas encore fait** : réglage du volume face à la voix du propriétaire sur un vrai live ; la voix du Patron (ses répliques en voix, Paul plus grave) ; une voix de meilleure qualité (ElevenLabs, payant) si celle de Windows ne plaît pas.
+
+### 21.2 Parler moins, mieux, et faire jouer le chat (28 novembre 2026)
+
+Retour du propriétaire après l'essai dans l'exe : « elle s'arrête pas de parler mais c'est pas mal, il faut juste faire en sorte que ça parle un peu moins souvent », « rendre tout ça fun et donner envie aux gens d'écrire sur le chat, participer et jouer ». Mesuré avant : 26 phrases en 2 min 40 (une toutes les 6 s), beaucoup de mercis. Elle est maintenant **le seul animateur** d'un live sans surveillance : peu de phrases, courtes, et le reste du temps de l'air ou des invitations à jouer. Les phrases sont dans `Live/LiveCommentator.Lines.cs`, le rythme dans `LiveCommentator.cs`.
+
+- **Le rythme (NORMAL)** : environ **14 s de parole par minute glissante** ; silence après une phrase : **9 s** avant une petite phrase, **7 s** avant une normale, 3,5 s avant un moment clé (le Patron arrive, il vacille, dix secondes, gros cadeau), 0,8 s avant le résultat, tout le chat K.O., la star du soir. Au-delà du budget : les petites phrases (au-dessus de 60 % du budget déjà) et les normales sont jetées sans attendre, les moments clés passent jusqu'à 6 s de plus, le résultat toujours. Une phrase attend 5 à 16 s au plus. La même phrase pas deux fois en 2 minutes ; chaque groupe de variantes évite les deux dernières dites. **DISCRET** : 7 s par minute, silences x1,6, seulement les moments clés (plus l'invitation quand l'arène est vide).
+- **Chaque sorte de phrase se repose** après avoir été dite : les mercis **55 s** (tous regroupés), le merci « à nos soutiens » 5 min, un géant 40 s, un abonnement 20 s, frappe orbitale et bombardement 10 s (les gros cadeaux restent annoncés), séries 45 s, tête du classement 40 s, duels 45 s, records 90 s, invitations 25 s, « le chat est calme » 70 s, arène vide 55 s, bienvenue aux nouveaux 100 s, follow / partage 5 min, autre sorte 60 s.
+- **Les mercis** : un seul panier pour les petits cadeaux, les follows, les partages et le fan club, dit une fois par minute au plus, jamais pendant le combat du Patron : « Merci lea, max et 4 autres pour votre soutien ! », « Merci pour les follows ! Le Patron, lui, ne dit jamais merci. », « Bienvenue au fan club, lea ! Vous voilà sous contrat. ». Un géant, un abonnement ou une frappe tombés pendant le repos de leur sorte passent dans le panier. Plus de « bienvenue » quand quelqu'un s'inscrit (son nom s'affiche déjà), plus de série de 25 ni de « meilleure série » à la voix.
+- **Une manche** (environ 2 min 15) : l'ouverture (règles à la manche 1 puis toutes les 3 manches, sinon « Manche 5, c'est la revanche ! Écrivez votre arme ! » ou « Le Patron a réajusté sa cravate. Qui entre dans l'arène ? ») ; un appel dans les 12 dernières secondes des inscriptions ; « C'est parti ! » (une manche sur deux avec une règle) ; une invitation au milieu du show ; parfois « Le Patron arrive dans quelques secondes. Préparez vos likes ! » ; l'arrivée du Patron (avec le score s'il mène) ; la tension (« C'est serré ! », « Il transpire dans son costume ! », « Encore 25 secondes ! ») ; « Il vacille ! », « Dix secondes ! » ; **une seule phrase de résultat** avec le score et la couronne (« Victoire du chat ! Le chat mène 3 à 1. La couronne pour lea ! »).
+- **Les invitations à jouer** (seulement dans un silence, jamais par-dessus une autre phrase) :
+  - inscriptions : « Plus que 3 places dans l'arène ! Écrivez votre arme ! », « Arène pleine ! Écrivez quand même… », l'arme que personne ne prend (« Personne ne prend le tesla ? Qui ose ? », « L'équipe machette est en minorité, qui vient la sauver ? »), la guerre des armes (« L'équipe pompe a gagné la guerre des armes : un niveau de plus cette manche ! Écrivez pompe pour la rejoindre. »), les duels (« Écrivez duel, puis son pseudo ! »), la couronne (« lea porte la couronne. Qui va la lui prendre ? »), le dernier appel ; le premier inscrit d'une arène vide est nommé (« lea ouvre le bal ! Qui vient l'aider ? ») ;
+  - **arène vide** (les inscriptions attendent) : toutes les 55 s environ, une explication qui tourne (« Le premier qui écrit son arme lance la partie », « Comment jouer ? Écrivez pompe, revolver, machette ou tesla… », « Vos likes rendent votre perso plus fort, vos messages le soignent… ») ;
+  - show : tapoter (tir x2), écrire pour se soigner, entrer en cours de manche, changer d'arme, et toutes les 5 min au plus « Partagez le live : vos partages donnent des niveaux à tout le chat ! » ou « Abonnez-vous… » ; si personne n'a écrit depuis 35 s : « Silence dans le chat ? Le Patron adore ça. Écrivez quelque chose ! » ;
+  - **nouveaux spectateurs** (ils arrivent toute la journée) : toutes les 100 s au plus, s'il en est arrivé, la règle en une phrase (« Nouveau ici ? Écrivez une arme dans le chat, et votre perso entre dans l'arène ! »), avec un pseudo une fois sur trois environ.
+- **Le bandeau dit la même chose** : une invitation affiche sa version courte sur le bandeau du haut pendant que la voix la dit (« PLUS QUE 3 PLACES · ÉCRIS TON ARME POUR JOUER », « L'ÉQUIPE TESLA CHERCHE DES JOUEURS · ÉCRIS TESLA », « TAPOTE L'ÉCRAN : TON PERSO TIRE x2 ») : en tête de sa file, 4 s, une à la fois (`LiveCommentator.Prompted` → `LiveHUD.OnVoicePrompt`). Rien de plus à l'écran (règles de lisibilité de la section 17).
+- **Règles TikTok** : la voix ne demande jamais de cadeau ni de pièces, ne promet rien pour un cadeau, ne fait jamais choisir un camp avec des cadeaux ; elle invite à écrire, liker, suivre, partager et jouer (c'est gratuit, elle le dit). Elle taquine le Patron, jamais un spectateur. Elle ne lit toujours pas les messages, seulement des pseudos, et peu.
+- **À écouter au prochain essai** : le rythme (une phrase toutes les 10 à 15 s en moyenne, des silences de 7 s au moins) ; l'arène vide (une invitation par minute environ, pas plus) ; que le merci regroupé tombe bien une fois par minute au plus ; dans `Player.log`, les lignes « commentateur : » donnent l'heure de chaque phrase.
+
+## 22. Les données de chaque live (28 novembre 2026)
+
+Demande du propriétaire : « prévois un truc pour relever des données aussi pour s'améliorer à chaque live ». Le jeu enregistre tout seul, pendant tout le live, ce qui permet de savoir après coup ce qui a marché et quoi changer (`Live/LiveStats.cs`, ajouté par `LiveMode`). Rien à régler, rien à lancer.
+
+- **Où** : `%USERPROFILE%\AppData\LocalLow\DefaultCompany\SURVIS\lives\` pour l'exe (dans l'éditeur : le même dossier sous le nom du projet). Un fichier par lancement du jeu :
+  - `2026-11-29_09-00.jsonl` : les données brutes, une ligne par minute, par manche, par phrase du commentateur… écrites chaque minute (un plantage fait perdre une minute au plus) ;
+  - `rapport_2026-11-29_09-00.md` : **le résumé en français à lire**, réécrit toutes les 10 minutes et à la fermeture (s'ouvre avec le Bloc-notes, ou mieux un lecteur Markdown).
+- **Ce qu'il y a dans le rapport** : durée, relances, réglages ; spectateurs uniques (nouveaux / déjà venus), combien ont écrit, se sont inscrits, messages par minute, likes, cadeaux et pièces, follows, partages ; un tableau **heure par heure** (meilleure et plus creuse heure) ; les **armes** choisies et leurs tués ; le **Patron** (victoires, selon le nombre de candidats, durée des phases) ; la **fidélité** (combien font 2 ou 3 manches, inscrits jamais entrés, délai avant le premier message) ; le **commentateur** : pour chaque sorte de phrase, les messages du chat dans les 20 s après comparés à d'habitude (au-dessus de x1,2, la phrase fait écrire), et les invitations à jouer de la plus à la moins efficace ; les **moments calmes** (chat muet 5 min ou plus) ; connexion TikTok, erreurs, relances de la voix ; les 10 plus actifs ; et **3 à 5 conseils « À améliorer »** tirés de règles simples (Patron trop fort au-dessus de 70 % de victoires, chat muet plus de 5 min, joueurs qui ne font qu'une manche, spectateurs qui n'écrivent pas, file d'attente trop longue, coupures TikTok, jeu qui rame, erreurs).
+- **Les plantages** : si le jeu est relancé (par `LANCER_SANS_SURVEILLANCE.cmd`) après s'être arrêté sans quitter proprement, la nouvelle session le note (« relancé après un arrêt inattendu ») ; une session commencée moins de 20 min après la précédente compte comme **le même live** dans la comparaison.
+- **Comparer les lives** : dans le dossier du projet, `node Tools/RapportLives/rapport.js` (Node 24, rien à installer) affiche un tableau, une ligne par live : durée, relances, spectateurs uniques, part de revenus d'un live précédent, messages par minute, inscriptions, joueurs d'au moins 2 manches, manches, % du Patron, pièces, follows, coupures, images/s, erreurs, effet des invitations du commentateur. `node Tools/RapportLives/rapport.js D:\autre\dossier` pour un autre dossier, `--sans-tests` pour enlever les essais (éditeur, ou aucune vraie plateforme réglée).
+- **Vie privée** : aucun message du chat n'est enregistré. Un spectateur n'apparaît dans les `.jsonl` que sous un code (empreinte salée de son identifiant, le sel est dans `lives\.sel` et ne quitte pas le PC) : on peut compter qui revient d'un live à l'autre sans garder son identité. Seul le rapport `.md` montre les pseudos (modérés par `ChatFilter.Name`) des 10 plus actifs, pour le propriétaire. Pendant un vrai live, les faux spectateurs du simulateur ne sont pas comptés.
+- **Ce que mesurent les lignes du .jsonl** (champ `t`) : `session` (heure, version, date de l'exe, réglages, durées des phases, relance), `min` (chaque minute : spectateurs actifs, nouveaux, messages, likes, cadeaux, pièces, follows, partages, inscriptions, candidats, file d'attente, phase, images/s, pire image, état de TikTok, phrases dites, erreurs), `hour`, `round` (chaque manche : durées, candidats, armes, résultat, tués, qui a écrit, nouveaux / habitués, codes des joueurs), `say` (chaque phrase : sorte, invitation, messages dans les 20 s après / d'habitude), `gift` (cadeaux de 500 pièces et plus), `conn` (connexion / coupure), `viewer` (premier passage d'un code), `restart`, `end`.
+- **Limites** : l'effet d'une phrase est une corrélation (une phrase dite au début des inscriptions profite de l'envie d'écrire de ce moment) ; les « spectateurs » sont ceux que TikTok signale (arrivée, message, like, cadeau), pas tous ceux qui regardent en silence ; le nombre total de spectateurs de TikTok n'arrive que s'il est envoyé par TikFinity.
 
 ## 13. Noms et questions ouvertes
 

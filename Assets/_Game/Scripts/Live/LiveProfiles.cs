@@ -39,6 +39,14 @@ namespace Survivor
         public long sponsorRun;
         /// <summary>The part of <see cref="savedSponsorLevels"/> bought in that run.</summary>
         public int sponsorLevelsLive;
+
+        // Version 8, the rivalry (LiveRivalry, Docs/ModeLive.md 20): kept for everyone, like the kills.
+        /// <summary>Duels won and lost ("duel @pseudo"), over every live.</summary>
+        public int duelWins, duelLosses;
+        /// <summary>Longest kill streak (kills without a K.O.), over every live.</summary>
+        public int bestStreak;
+        /// <summary>Rounds their weapon won the weapon war while they held it.</summary>
+        public int warWins;
     }
 
     /// <summary>

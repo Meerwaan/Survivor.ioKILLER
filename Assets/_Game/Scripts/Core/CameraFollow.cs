@@ -55,7 +55,16 @@ namespace Survivor
             UpdateGroundRect();
         }
 
-        public void Shake(float amount) => shake = Mathf.Min(maxShake, shake + amount);
+        /// <summary>
+        /// Adds a camera shake (random jitter every frame, fading out). Never in the live (Docs/ModeLive.md 17): it is a
+        /// fixed studio camera, the shake ran almost nonstop with two dozen candidates and made every name in the arena
+        /// (they follow the camera) and every line of text vibrate. Big moments there use light, rings and the HUD.
+        /// </summary>
+        public void Shake(float amount)
+        {
+            if (LiveMode.Active) return;
+            shake = Mathf.Min(maxShake, shake + amount);
+        }
 
         /// <summary>True if the point is on screen, give or take <paramref name="margin"/> meters.</summary>
         public bool IsInView(Vector3 p, float margin)

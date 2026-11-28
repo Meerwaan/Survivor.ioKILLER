@@ -9,14 +9,15 @@ namespace Survivor
     /// - every gift below the big tiers, and the small alerts (likes, follows, shares): a line on the ticker strip in the
     ///   tier's color ("lea_92 · Rose x12 · BOOST : ton arme +1, tir x2"), repeats counted up in place. Their candidate
     ///   lights up too (the gifts system pings it): the giver is seen over their own character.
-    /// - big alerts (<see cref="LiveGifts.GiftAlert.big"/>) and the round's banners: the alert overlay, ~2.5 s, one at a
-    ///   time, "ENSUITE : pseudo" when more wait. It covers the strip and the scoreboard, never the candidates' band, so
-    ///   the spectacle itself (laser, bombs) stays in plain sight.
+    /// - big alerts (<see cref="LiveGifts.GiftAlert.big"/>) and the round's banners: the alert card, ~2.5 s, one at a
+    ///   time, "ENSUITE : pseudo" in its corner when more wait. A card on the grid (48 px margins) over the strip and the
+    ///   scoreboard (y 284-424), never over the Patron's bar nor the candidates' band, so the spectacle itself (laser,
+    ///   bombs) and the damage it does stay in plain sight. The strip steps aside meanwhile.
     /// - the AUDIMAT gauge in the fight HUD (the likes), pulsing near full.
     /// </summary>
     public partial class LiveHUD
     {
-        const float BigHeight = 146f;
+        const float BigTop = HudTop + 4f, BigHeight = 140f;
         const int BigQueueMax = 6;
         const float GiftLineSeconds = 2.6f, AlertLineSeconds = 2.6f;
 
@@ -27,7 +28,8 @@ namespace Survivor
         {
             if (gift == null || gift.viewer == null) return;
             int tier = LiveGifts.TierOf(gift.TotalCoins);
-            if (tier >= LiveGifts.TierOrbital) return;
+            // A big gift's card names the giver; with the set's monitor there is no card: the strip carries its line too.
+            if (tier >= LiveGifts.TierOrbital && !LiveScreen.Pit) return;
             // The gifts system may have thanked this gift with a line of its own a moment ago (same frame): ours replaces it.
             DropSameFrameAlerts(gift.viewer);
             string what = Short(string.IsNullOrEmpty(gift.giftName) ? "Cadeau" : gift.giftName, 16);
@@ -70,6 +72,9 @@ namespace Survivor
             if (alert == null) return;
             if (alert.big)
             {
+                // Owner, 27/11: announcements belong to the set, not to a card pasted over the scoreboard. The set's
+                // monitor thanks the giver (or shows the audimat), the strip carries the line; the card is the fallback.
+                if (MonitorAlert(alert)) return;
                 EnqueueBig(FromAlert(alert), false);
                 return;
             }
@@ -85,6 +90,59 @@ namespace Survivor
             if (text.Length == 0) return;
             var color = Unset(alert.color) ? UIKit.Ink : UiColor(alert.color);
             BandLine(text, color, AlertLineSeconds, "a|" + (alert.viewer != null ? alert.viewer.id : "") + "|" + alert.title, alert.viewer, false, false);
+        }
+
+        /// <summary>
+        /// A big alert on the set's monitor (LiveScreen, Docs/ModeLive.md 17.2): a gift = "MERCI !" in the tier's color, the
+        /// giver's name in their color, the effect, the gift; the audimat and the like = "EN DIRECT", the title, the
+        /// detail. Its line goes on the strip too (a gift's comes from <see cref="OnGifted"/>). False = no monitor.
+        /// </summary>
+        bool MonitorAlert(LiveGifts.GiftAlert a)
+        {
+            if (!LiveScreen.Pit) return false;
+            var item = FromAlert(a);
+            bool named = a.viewer != null && !string.IsNullOrEmpty(a.viewer.name);
+            float seconds = item.seconds + 1.5f;
+            // The monitor takes one short piece per line (owner: readable on a phone): the subtitle's short bits only.
+            ShortBits(a.subtitle, a.viewer);
+            string bit0 = monitorBits.Count > 0 ? monitorBits[0] : "", bit1 = monitorBits.Count > 1 ? monitorBits[1] : "";
+            string title = MaskName(a.title ?? "", a.viewer);
+            if (named && a.tier >= 0) MonitorMoment("MERCI !", item.color, a.viewer, SafeName(a.viewer), bit0, title, seconds); // gift, then effect
+            else if (named) MonitorMoment("BRAVO !", item.color, a.viewer, SafeName(a.viewer), bit0, title, seconds);
+            else MonitorMoment("EN DIRECT", item.color, null, title, bit0, bit1, seconds);
+            if (a.tier < 0)
+            {
+                string text = string.IsNullOrEmpty(item.line2) ? item.line1 : item.line1 + "   ·   " + item.line2;
+                if (named && !string.IsNullOrEmpty(item.line3)) text += "   ·   " + item.line3;
+                BandLine(text, item.color, AlertLineSeconds, "m|" + (named ? a.viewer.id : "") + "|" + a.title, a.viewer, false, false);
+            }
+            return true;
+        }
+
+        readonly List<string> monitorBits = new(4);
+
+        /// <summary>
+        /// The pieces of an alert's subtitle ("lea · Galaxie · arme +3") short enough for one monitor line (16 characters),
+        /// without the viewer's own name (it has its own line).
+        /// </summary>
+        void ShortBits(string subtitle, LiveViewer viewer)
+        {
+            monitorBits.Clear();
+            if (string.IsNullOrEmpty(subtitle)) return;
+            string raw = viewer != null ? viewer.name : null, safe = viewer != null ? SafeName(viewer) : null;
+            foreach (var piece in subtitle.Split('·'))
+            {
+                string p = piece.Trim();
+                if (p.Length == 0 || p.Length > 16 || p == raw || p == safe) continue;
+                monitorBits.Add(p);
+            }
+        }
+
+        /// <summary>A moment on the set's monitor (false = no monitor: the caller uses the card).</summary>
+        static bool MonitorMoment(string header, Color color, LiveViewer v, string name, string line1, string line2, float seconds)
+        {
+            var screen = LiveScreen.Pit;
+            return screen && screen.Moment(header, color, name, v != null ? ViewerColor(v) : UIKit.Ink, line1, line2, seconds);
         }
 
         /// <summary>The viewer's name inside a system text, swapped for its moderated version when they differ.</summary>
@@ -110,7 +168,7 @@ namespace Survivor
         BigItem bigNow;
         float bigStart, bigUntil;
         RectTransform bigRoot, nextRoot;
-        Image bigBg, bigFlash;
+        Image bigBg, bigFlash, bigRim;
         Text bigLine1, bigLine2, bigLine3, nextText;
         CanvasGroup bigGroup;
         string shownNext = "";
@@ -119,81 +177,107 @@ namespace Survivor
         Image bigWash, bigTopEdge, bigBottomEdge, bigBadgePlate, bigBadgeIcon;
         RectTransform bigBadge, bigShine, bigText;
 
+        /// <summary>Where the text starts: after the badge (a gift, an arrival), or centered on the card (a banner).</summary>
+        const float BigBadgeRoom = 196f;
+
         /// <summary>
-        /// The alert overlay, a breaking-news banner: a dark plate washed with the tier's color from the left, a colored
-        /// edge top and bottom, a slanted badge with the gift icon, the giver's name huge (italic), the effect in the
-        /// tier's color, the details under it. It slides in from the left with a flash and a shine.
+        /// The alert card, a breaking-news plate on the grid (48 to 1032): an opaque dark card washed with the tier's color
+        /// from the left, a colored edge on top and a rim, a slanted badge with the gift icon along its left side, the
+        /// giver's name huge (italic), the effect in the tier's color with the details after it. It slides in from the
+        /// left with a flash and a shine, and leaves to the right.
         /// </summary>
         void BuildBig()
         {
             bigRoot = UIKit.Rect("Alert", canvas);
             bigRoot.anchorMin = bigRoot.anchorMax = UIKit.Top;
             bigRoot.pivot = UIKit.Center;
-            bigRoot.sizeDelta = new Vector2(1080f, BigHeight);
-            bigRoot.anchoredPosition = new Vector2(0f, -(HudTop + BigHeight * 0.5f));
+            bigRoot.sizeDelta = new Vector2(ContentWidth, BigHeight);
+            bigRoot.anchoredPosition = new Vector2(0f, -(BigTop + BigHeight * 0.5f));
             bigGroup = bigRoot.gameObject.AddComponent<CanvasGroup>();
             bigGroup.blocksRaycasts = false;
+            SoftShadow(bigRoot, 24f, 0.6f, 10f);
+
             // Fully opaque: in linear color space even a 4 % leak of the white scoreboard under it reads as a ghost.
-            bigBg = UIKit.Image(bigRoot, new Color(0.025f, 0.03f, 0.045f, 1f));
-            bigBg.raycastTarget = false;
-            bigRoot.gameObject.AddComponent<RectMask2D>();
-            var wash = UIKit.Rect("Wash", bigRoot);
+            // The plate's rounded shape clips everything inside it (wash, badge, shine, flash).
+            var plate = UIKit.Rect("Plate", bigRoot);
+            UIKit.Stretch(plate);
+            bigBg = Solid(plate, new Color(0.025f, 0.03f, 0.045f, 1f), CardRadius);
+            plate.gameObject.AddComponent<Mask>().showMaskGraphic = true;
+            var wash = UIKit.Rect("Wash", plate);
             UIKit.Stretch(wash);
             bigWash = UIKit.Image(wash, Color.white, UIKit.FadeRightSprite);
             bigWash.raycastTarget = false;
-            bigTopEdge = EdgeBar(bigRoot, true, 6f);
-            bigBottomEdge = EdgeBar(bigRoot, false, 3f);
+            bigTopEdge = EdgeBar(plate, true, 5f);
+            bigBottomEdge = EdgeBar(plate, false, 2f);
 
-            bigBadge = UIKit.Rect("Badge", bigRoot);
-            UIKit.Place(bigBadge, UIKit.Left, new Vector2(-20f, 0f), new Vector2(220f, BigHeight - 18f));
+            // The badge: a slanted block in the tier's color, cut by the card's left edge.
+            bigBadge = UIKit.Rect("Badge", plate);
+            UIKit.Place(bigBadge, UIKit.Left, Vector2.zero, new Vector2(200f, BigHeight));
             bigBadge.pivot = UIKit.Center;
-            bigBadge.anchoredPosition = new Vector2(90f, 0f);
+            // Its left slant falls just outside the card at the top: no dark sliver in the corner.
+            bigBadge.anchoredPosition = new Vector2(56f, 0f);
             bigBadgePlate = SlantPlate(bigBadge, Color.white);
             var iconRect = UIKit.Rect("Gift", bigBadge);
-            UIKit.Place(iconRect, UIKit.Center, new Vector2(8f, 0f), new Vector2(84f, 84f));
+            UIKit.Place(iconRect, UIKit.Center, new Vector2(12f, 0f), new Vector2(72f, 72f));
             bigBadgeIcon = UIKit.Image(iconRect, GoldInk, GiftIcon);
             bigBadgeIcon.preserveAspect = true;
             bigBadgeIcon.raycastTarget = false;
 
-            bigText = UIKit.Rect("Text", bigRoot);
+            // Two rows of text: the name (or a banner's title) huge, then the effect and its details on one line.
+            bigText = UIKit.Rect("Text", plate);
             UIKit.Stretch(bigText);
-            bigLine1 = Txt(bigText, "", UIKit.Display, 66, UIKit.Ink, TextAnchor.MiddleCenter, true, true);
-            UIKit.Place(bigLine1.rectTransform, UIKit.Top, new Vector2(0f, -6f), new Vector2(1040f, 70f));
-            BestFit(bigLine1, 40, 66);
+            bigLine1 = Txt(bigText, "", UIKit.Display, 58, UIKit.Ink, TextAnchor.MiddleLeft, true, true);
+            TopRow(bigLine1.rectTransform, 16f, 66f);
+            BestFit(bigLine1, 40, 58);
             bigLine1.supportRichText = false;
-            bigLine2 = Txt(bigText, "", UIKit.Display, 38, UIKit.Ink, TextAnchor.MiddleCenter, false, true);
-            UIKit.Place(bigLine2.rectTransform, UIKit.Top, new Vector2(0f, -76f), new Vector2(1040f, 40f));
-            BestFit(bigLine2, 24, 38);
+            bigLine2 = Txt(bigText, "", UIKit.Display, 32, UIKit.Ink, TextAnchor.MiddleLeft, false, true);
+            TopRow(bigLine2.rectTransform, 84f, 40f);
+            BestFit(bigLine2, TextSize.Min, 32);
             bigLine2.supportRichText = false;
-            bigLine3 = Txt(bigText, "", UIKit.BodyBold, 28, UIKit.Ink, TextAnchor.MiddleCenter, false, true);
-            UIKit.Place(bigLine3.rectTransform, UIKit.Top, new Vector2(0f, -114f), new Vector2(1040f, 30f));
-            BestFit(bigLine3, 20, 28);
+            bigLine3 = Txt(bigText, "", UIKit.BodyBold, 26, UIKit.Ink, TextAnchor.MiddleLeft, false, true);
+            UIKit.Place(bigLine3.rectTransform, UIKit.TopLeft, new Vector2(0f, -84f), new Vector2(300f, 40f));
+            bigLine3.horizontalOverflow = HorizontalWrapMode.Overflow;
             bigLine3.supportRichText = false;
 
-            bigShine = UIKit.Rect("Shine", bigRoot);
+            bigShine = UIKit.Rect("Shine", plate);
             bigShine.anchorMin = new Vector2(0f, 0f);
             bigShine.anchorMax = new Vector2(0f, 1f);
             bigShine.sizeDelta = new Vector2(260f, 0f);
-            UIKit.Image(bigShine, new Color(1f, 1f, 1f, 0.22f), UIKit.ShineSprite).raycastTarget = false;
+            UIKit.Image(bigShine, new Color(1f, 1f, 1f, 0.2f), UIKit.ShineSprite).raycastTarget = false;
 
-            var flash = UIKit.Rect("Flash", bigRoot);
+            var flash = UIKit.Rect("Flash", plate);
             UIKit.Stretch(flash);
             bigFlash = UIKit.Image(flash, new Color(1f, 1f, 1f, 0f));
             bigFlash.raycastTarget = false;
-            bigRoot.gameObject.SetActive(false);
 
-            // "ENSUITE : pseudo", a tag hanging under the overlay's right end.
-            nextRoot = UIKit.Rect("Next", canvas);
-            nextRoot.anchorMin = nextRoot.anchorMax = UIKit.Top;
-            nextRoot.pivot = UIKit.TopRight;
-            nextRoot.anchoredPosition = new Vector2(540f - 12f, -(HudTop + BigHeight + 2f));
-            nextRoot.sizeDelta = new Vector2(320f, 40f);
-            SlantPlate(nextRoot, new Color(0.03f, 0.04f, 0.06f, 0.95f));
-            nextText = Txt(nextRoot, "", UIKit.Display, 28, BrandGold, TextAnchor.MiddleCenter, true, false);
+            // A rim in the accent color over the plate's edge.
+            var rim = UIKit.Rect("Rim", bigRoot);
+            UIKit.Stretch(rim);
+            bigRim = UIKit.Image(rim, Color.white, UIKit.RoundLineSprite);
+            bigRim.type = Image.Type.Sliced;
+            bigRim.pixelsPerUnitMultiplier = 16f / CardRadius;
+            bigRim.raycastTarget = false;
+
+            // "ENSUITE : pseudo", a dark pill in the card's bottom-right corner (inside: it never covers the HUD).
+            nextRoot = UIKit.Rect("Next", plate);
+            UIKit.Place(nextRoot, new Vector2(1f, 0f), new Vector2(-Space.S, Space.S), new Vector2(240f, 34f));
+            Solid(nextRoot, new Color(0f, 0f, 0f, 0.55f), 17f);
+            nextText = Txt(nextRoot, "", UIKit.Display, TextSize.Min, BrandGold, TextAnchor.MiddleCenter, true, false);
             UIKit.Stretch(nextText.rectTransform);
             nextText.horizontalOverflow = HorizontalWrapMode.Overflow;
             nextText.supportRichText = false;
             nextRoot.gameObject.SetActive(false);
+            bigRoot.gameObject.SetActive(false);
+        }
+
+        /// <summary>A text row across the text block (its width follows the block), placed by its top.</summary>
+        static void TopRow(RectTransform r, float top, float height)
+        {
+            r.anchorMin = new Vector2(0f, 1f);
+            r.anchorMax = new Vector2(1f, 1f);
+            r.pivot = new Vector2(0.5f, 1f);
+            r.sizeDelta = new Vector2(0f, height);
+            r.anchoredPosition = new Vector2(0f, -top);
         }
 
         static Image EdgeBar(RectTransform parent, bool top, float size)
@@ -276,36 +360,85 @@ namespace Survivor
         {
             var c = item.color;
             // A gift (or an arrival): its color on the wash, the edges and the badge; the name in white.
-            // A banner of the round (dark): a quieter wash, the title in its color, no badge.
+            // A banner of the round (dark): a quieter wash, the title in its color, no badge, centered.
             // A white or grey banner takes the show's gold for its wash and edges (a grey wash only looks dirty).
             bool badge = !item.dark;
             float sat = Mathf.Max(c.r, Mathf.Max(c.g, c.b)) - Mathf.Min(c.r, Mathf.Min(c.g, c.b));
             var accent = sat < 0.2f ? BrandGold : c;
-            bigWash.color = WithAlpha(accent, item.dark ? 0.3f : 0.5f);
+            bigWash.color = WithAlpha(accent, item.dark ? 0.28f : 0.45f);
             bigTopEdge.color = accent;
-            bigBottomEdge.color = WithAlpha(accent, 0.7f);
+            bigBottomEdge.color = WithAlpha(accent, 0.5f);
+            bigRim.color = WithAlpha(accent, 0.55f);
             bigBadge.gameObject.SetActive(badge);
             if (badge) bigBadgePlate.color = c;
             bigBadgeIcon.color = TextOn(c) == UIKit.Bg ? GoldInk : UIKit.Ink;
-            // The text block sits right of the badge when there is one.
-            bigText.offsetMin = new Vector2(badge ? 200f : 0f, 0f);
-            bigText.offsetMax = Vector2.zero;
-            float w = badge ? 860f : 1040f;
-            foreach (var t in new[] { bigLine1, bigLine2, bigLine3 })
-            {
-                var size = t.rectTransform.sizeDelta;
-                size.x = w;
-                t.rectTransform.sizeDelta = size;
-            }
-            bigLine1.text = item.line1 ?? "";
-            bigLine1.color = item.dark ? c : UIKit.Ink;
-            bigLine2.text = item.line2 ?? "";
+            // The text block: after the badge, left-aligned; or centered with the card's padding on both sides.
+            const float side = CardPad + Space.XS;
+            bigText.offsetMin = new Vector2(badge ? BigBadgeRoom : side, 0f);
+            bigText.offsetMax = new Vector2(-side, 0f);
+            var align = badge ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
+            bigLine1.alignment = bigLine2.alignment = align;
+            bigLine1.color = item.dark ? (UIKit.Luma(c) < 0.35f ? Lighten(c, 0.3f) : c) : UIKit.Ink;
+            // Gift: the effect in the tier's color (Roboto Black), the details after it. Banner: the subtitle in Inter.
+            bigLine2.font = badge ? UIKit.Display : UIKit.BodyBold;
             bigLine2.color = item.dark ? UIKit.Ink : Lighten(c, 0.25f);
-            bigLine3.text = item.line3 ?? "";
-            bigLine3.color = new Color(1f, 1f, 1f, 0.88f);
-            // A banner with only a title sits in the middle of the band.
+            bigLine3.color = new Color(1f, 1f, 1f, 0.85f);
+            // A banner with only a title sits in the middle of the card.
             bool single = string.IsNullOrEmpty(item.line2) && string.IsNullOrEmpty(item.line3);
-            SetTop(bigLine1.rectTransform, single ? 36f : 6f);
+            SetTop(bigLine1.rectTransform, single ? (BigHeight - 66f) * 0.5f : 16f);
+            LayoutBigText();
+        }
+
+        /// <summary>
+        /// Fits the alert's lines on one line each (smaller type down to the floor, then "…"), the details after the
+        /// effect, everything clear of the "ENSUITE" pill.
+        /// </summary>
+        void LayoutBigText()
+        {
+            var item = bigNow;
+            if (item == null) return;
+            bool badge = !item.dark;
+            float block = bigText.rect.width;
+            float pill = nextRoot.gameObject.activeSelf ? nextRoot.sizeDelta.x + Space.S : 0f;
+            FitOneLine(bigLine1, item.line1 ?? "", block, 58, 40);
+
+            // Row 2 keeps clear of the pill (on its right only when left-aligned, on both sides when centered).
+            var r2 = bigLine2.rectTransform;
+            r2.offsetMin = new Vector2(badge ? 0f : pill, r2.offsetMin.y);
+            r2.offsetMax = new Vector2(-pill, r2.offsetMax.y);
+            float room = block - pill * (badge ? 1f : 2f);
+            string line3 = badge ? item.line3 ?? "" : "";
+            string line2 = item.line2 ?? "";
+            if (!badge && !string.IsNullOrEmpty(item.line3)) line2 = line2.Length > 0 ? line2 + "  ·  " + item.line3 : item.line3;
+            FitOneLine(bigLine2, line2, room, badge ? 32 : 30, TextSize.Min);
+            bool details = line3.Length > 0;
+            if (details)
+            {
+                float used = line2.Length > 0 ? Mathf.Min(room, bigLine2.preferredWidth) + Space.S : 0f;
+                float left = room - used;
+                if (left >= 160f)
+                {
+                    bigLine3.rectTransform.anchoredPosition = new Vector2(used, -84f);
+                    bigLine3.rectTransform.sizeDelta = new Vector2(left, 40f);
+                    FitOneLine(bigLine3, line3, left, 26, TextSize.Min);
+                }
+                else details = false;
+            }
+            if (bigLine3.gameObject.activeSelf != details) bigLine3.gameObject.SetActive(details);
+        }
+
+        /// <summary>One line, never wrapped: the size steps down to <paramref name="min"/>, then the end is cut with "…".</summary>
+        static void FitOneLine(Text t, string text, float room, int max, int min)
+        {
+            t.resizeTextForBestFit = false;
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            // A 58 px Roboto Black line is ~68 px tall: in a 66 px row "Truncate" hid the WHOLE title (empty alert card).
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            t.text = text;
+            t.fontSize = max;
+            while (t.fontSize > min && t.preferredWidth > room) t.fontSize = Mathf.Max(min, t.fontSize - 2);
+            if (t.preferredWidth <= room) return;
+            for (int n = text.Length - 1; n > 1 && t.preferredWidth > room; n--) t.text = text.Substring(0, n).TrimEnd(' ', '·', ',', ':') + "…";
         }
 
         void UpdateBig(float now)
@@ -333,10 +466,10 @@ namespace Survivor
                 float left = bigUntil - now;
                 float exit = 1f - Mathf.Clamp01(left / 0.3f);
                 bigRoot.anchoredPosition = new Vector2(Mathf.Lerp(-1080f, 0f, slide) + exit * exit * 1080f, bigRoot.anchoredPosition.y);
-                bigText.anchoredPosition = new Vector2(Mathf.Lerp(120f, 0f, EaseOutCubic((t - 0.08f) / 0.35f)), 0f);
+                bigText.anchoredPosition = new Vector2(Mathf.Lerp(80f, 0f, EaseOutCubic((t - 0.08f) / 0.35f)), 0f);
                 bigGroup.alpha = Mathf.Clamp01(left / 0.08f);
-                bigFlash.color = new Color(1f, 1f, 1f, bigNow.dark ? 0.12f * (1f - Mathf.Clamp01(t / 0.3f)) : 0.55f * (1f - Mathf.Clamp01(t / 0.45f)));
-                bigShine.anchoredPosition = new Vector2(Mathf.Lerp(-200f, 1280f, EaseOutCubic((t - 0.2f) / 0.8f)), 0f);
+                bigFlash.color = new Color(1f, 1f, 1f, bigNow.dark ? 0.1f * (1f - Mathf.Clamp01(t / 0.3f)) : 0.4f * (1f - Mathf.Clamp01(t / 0.4f)));
+                bigShine.anchoredPosition = new Vector2(Mathf.Lerp(-200f, ContentWidth + 200f, EaseOutCubic((t - 0.2f) / 0.8f)), 0f);
                 if (bigBadge.gameObject.activeSelf) SetScale(bigBadge, Mathf.LerpUnclamped(0.5f, 1f, EaseOutBack(Mathf.Clamp01((t - 0.1f) / 0.3f))));
             }
 
@@ -355,9 +488,11 @@ namespace Survivor
                 nextRoot.gameObject.SetActive(show);
                 if (show)
                 {
-                    nextText.text = "ENSUITE : " + Short(next, 16);
-                    nextRoot.sizeDelta = new Vector2(nextText.preferredWidth + 40f, 40f);
+                    nextText.text = "ENSUITE : " + Short(next, 14);
+                    nextRoot.sizeDelta = new Vector2(nextText.preferredWidth + 32f, 34f);
                 }
+                // The second row makes room for the pill (or takes it back).
+                LayoutBigText();
             }
         }
 
@@ -373,18 +508,21 @@ namespace Survivor
         {
             audimatRoot = UIKit.Rect("Audimat", parent);
             Box(audimatRoot, BoardLeft, 0f, BoardWidth, AudimatHeight);
-            var plate = Child(audimatRoot, "Plate", 0f, 0f, 196f, AudimatHeight);
+            // The label on a small plate (heart on the padding line), then the gauge across the rest of the grid.
+            const float plateW = 200f;
+            var plate = Child(audimatRoot, "Plate", 0f, 0f, plateW, AudimatHeight);
             Glass(plate, Night, LikeColor, Accent.None, 10f);
             audimatHeart = UIKit.Rect("Heart", plate);
-            UIKit.Place(audimatHeart, UIKit.Left, new Vector2(24f, 0f), new Vector2(28f, 28f));
+            UIKit.Place(audimatHeart, UIKit.Left, Vector2.zero, new Vector2(24f, 24f));
             audimatHeart.pivot = UIKit.Center;
-            audimatHeart.anchoredPosition = new Vector2(24f, 0f);
+            audimatHeart.anchoredPosition = new Vector2(Space.S + 12f, 0f);
             var heart = UIKit.Image(audimatHeart, LikeColor, HeartIcon);
             heart.preserveAspect = true;
             heart.raycastTarget = false;
-            TxtAt(plate, "AUDIMAT", UIKit.Display, 24, LikeColor, TextAnchor.MiddleLeft, 46f, 0f, 146f, AudimatHeight, true, false);
-            var bar = Child(audimatRoot, "Bar", 206f, 6f, BoardWidth - 206f, AudimatHeight - 12f);
-            Solid(bar, new Color(0.02f, 0.025f, 0.035f, 0.85f), 9f);
+            TxtAt(plate, Tracked("AUDIMAT"), UIKit.Display, TextSize.Min, LikeColor, TextAnchor.MiddleLeft, Space.S + 32f, 0f, plateW - Space.S - 36f,
+                AudimatHeight, true, false);
+            var bar = Child(audimatRoot, "Bar", plateW + Space.XS, 7f, BoardWidth - plateW - Space.XS, AudimatHeight - 14f);
+            Solid(bar, new Color(0.02f, 0.025f, 0.035f, 0.88f), 7f);
             audimatFill = UIKit.Fill(bar, LikeColor, 3f);
             audimatFill.fillAmount = 0f;
             var rim = UIKit.Rect("Rim", bar);
@@ -411,8 +549,9 @@ namespace Survivor
             bool hot = audimatShown >= 0.85f;
             if (!hot && !audimatHot) return;
             audimatHot = hot;
-            float pulse = hot ? 0.5f + 0.5f * Mathf.Sin(now * 10f) : 0f;
-            float s = 1f + 0.22f * pulse;
+            // A slow glow, not a throb: the owner found the HUD's beating/vibrating text unreadable (2026-11-27).
+            float pulse = hot ? 0.5f + 0.5f * Mathf.Sin(now * 3.5f) : 0f;
+            float s = 1f + 0.06f * pulse;
             audimatHeart.localScale = new Vector3(s, s, 1f);
             audimatFill.color = Color.Lerp(LikeColor, Color.white, 0.35f * pulse);
         }

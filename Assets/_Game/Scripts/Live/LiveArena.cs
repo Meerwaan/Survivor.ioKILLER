@@ -41,7 +41,7 @@ namespace Survivor
         static void ResetStatics()
         {
             Center = Vector3.zero;
-            cachedFrame = patronFrame = stageFrame = -1;
+            cachedFrame = patronFrame = stageFrame = bodyZoneFrame = -1;
             camera = null;
         }
 
@@ -97,6 +97,97 @@ namespace Survivor
                 if (cachedPatron.width < 1f || cachedPatron.height < 1f) cachedPatron = new Rect(Center.x - 3f, Center.z - 2f, 6f, 4f);
                 return cachedPatron;
             }
+        }
+
+        /// <summary>
+        /// Viewport limits for the Patron's WHOLE BODY (owner, 28/11: his head reached the AUDIMAT row and the right edge
+        /// cut his body): his top under the HUD (0.67 = y 634 of 1920, the HUD ends at 610), his front foot above
+        /// <see cref="PatronBottom"/> (TikTok's comments, 14.7), 24 px from each side of the picture.
+        /// </summary>
+        public const float PatronBodyTop = 0.67f, PatronBodySide = 0.022f;
+
+        static Rect cachedBodyZone;
+        static int bodyZoneFrame = -1;
+        static float bodyZoneRadius, bodyZoneHeight;
+
+        /// <summary>
+        /// Ground rectangle (x, z) the Patron's feet keep to so that his WHOLE body, as the camera sees it, stays inside
+        /// the picture and under the HUD (Enemy.SetLeash). His body is a column <paramref name="radius"/> wide around his
+        /// feet, <paramref name="height"/> tall (LiveRound measures both on his model): the head and the pack near the
+        /// middle, the shoulder plates and the arms out to the radius. The tilted camera sees his top higher than his feet
+        /// and his shoulders wider than his feet: the margins come from projecting those points, not from fixed shares.
+        /// Too big for the band (never with the live's sizes): the middle line.
+        /// </summary>
+        public static Rect PatronZone(float radius, float height)
+        {
+            var cam = Cam;
+            if (!cam || radius <= 0.05f || height <= 0.1f) return PatronBounds;
+            if (bodyZoneFrame == Time.frameCount && Mathf.Approximately(radius, bodyZoneRadius) && Mathf.Approximately(height, bodyZoneHeight))
+                return cachedBodyZone;
+            bodyZoneFrame = Time.frameCount;
+            bodyZoneRadius = radius;
+            bodyZoneHeight = height;
+
+            // Searched over the ground the picture shows (everything there is in front of the camera).
+            float cx = Center.x, lo = Ground(cam, 0.5f, 0.02f).z, hi = Ground(cam, 0.5f, 0.98f).z;
+            if (hi - lo < 1f) return PatronBounds;
+            // Further away (higher z) = higher on the picture: the top limit gives zMax, the bottom one zMin.
+            float zMax = Search(lo, hi, z => BodyTop(cam, cx, z, radius, height) <= PatronBodyTop);
+            float zMin = Search(hi, lo, z => cam.WorldToViewportPoint(new Vector3(cx, 0f, z - radius * LungeReach)).y >= PatronBottom);
+            if (zMin > zMax) zMin = zMax = (zMin + zMax) * 0.5f;
+
+            // The sides: the shoulders, near the camera, are seen widest; checked at both ends of the zone.
+            float xMax = float.MaxValue, xMin = float.MinValue;
+            for (int i = 0; i < 2; i++)
+            {
+                float z = i == 0 ? zMin : zMax;
+                float reach = radius * ArmReach;
+                xMax = Mathf.Min(xMax, Search(cx - 20f, cx + 20f, x => BodySide(cam, x + reach, z, radius, height) <= 1f - PatronBodySide));
+                xMin = Mathf.Max(xMin, Search(cx + 20f, cx - 20f, x => BodySide(cam, x - reach, z, radius, height) >= PatronBodySide));
+            }
+            if (xMin > xMax) xMin = xMax = cx;
+            cachedBodyZone = Rect.MinMaxRect(xMin, zMin, xMax, zMax);
+            return cachedBodyZone;
+        }
+
+        /// <summary>
+        /// His moves reach past his standing size (measured on his animated mesh, 28/11: the gauntlet's lunge 0.6 m past his
+        /// arms, the gold pistol raised over his head, the deep lunge's front foot): x his radius to the sides and in front,
+        /// x his height upward.
+        /// </summary>
+        const float ArmReach = 1.35f, LungeReach = 1f, RaisedArm = 1.12f;
+
+        /// <summary>Highest point of his body on the picture (viewport y): the top of his head and pack (his raised arm), or his shoulders.</summary>
+        static float BodyTop(Camera cam, float x, float z, float radius, float height)
+        {
+            float head = cam.WorldToViewportPoint(new Vector3(x, height * RaisedArm, z + radius * 0.45f)).y;
+            float shoulders = cam.WorldToViewportPoint(new Vector3(x, height * 0.9f, z + radius)).y;
+            return Mathf.Max(head, shoulders);
+        }
+
+        /// <summary>Viewport x of his side at <paramref name="sideX"/>: the nearest point to the camera at shoulder height, and his feet.</summary>
+        static float BodySide(Camera cam, float sideX, float z, float radius, float height)
+        {
+            float shoulders = cam.WorldToViewportPoint(new Vector3(sideX, height * 0.85f, z - radius)).x;
+            float feet = cam.WorldToViewportPoint(new Vector3(sideX, 0f, z - radius)).x;
+            return sideX >= Center.x ? Mathf.Max(shoulders, feet) : Mathf.Min(shoulders, feet);
+        }
+
+        /// <summary>
+        /// The value nearest <paramref name="to"/>, going from <paramref name="from"/> (where <paramref name="ok"/> holds),
+        /// for which <paramref name="ok"/> still holds (it holds on one side of a single limit). Bisection.
+        /// </summary>
+        static float Search(float from, float to, System.Func<float, bool> ok)
+        {
+            if (!ok(from)) return from;
+            if (ok(to)) return to;
+            for (int i = 0; i < 24; i++)
+            {
+                float mid = (from + to) * 0.5f;
+                if (ok(mid)) from = mid;
+                else to = mid;
+            }
+            return from;
         }
 
         static Vector3 Ground(Camera cam, float vx, float vy)
@@ -177,12 +268,25 @@ namespace Survivor
         /// (rows and columns picked so the gaps are as wide as possible), with a small fixed jitter so it never looks
         /// like a parade. The candidates spread over the band instead of clumping in the middle.
         /// </summary>
-        public static Vector3 HomeSpot(int index, int count)
+        /// <summary>
+        /// Share of the band, from its bottom, that the inscriptions menus leave in view: the INSCRITS and CADEAUX cards
+        /// end at y ~1000 of 1920 and the band spans 634-1286, so a candidate standing in the band's middle was hidden
+        /// behind a card (owner's rule: every viewer finds their own character). The inscriptions line everyone up there;
+        /// the show spreads them over the whole band again.
+        /// </summary>
+        public const float LineupShare = 0.3f;
+
+        public static Vector3 HomeSpot(int index, int count) => HomeSpot(index, count, 1f);
+
+        /// <summary>Same grid, laid over the lower <paramref name="share"/> of the band only (<see cref="LineupShare"/>).</summary>
+        public static Vector3 HomeSpot(int index, int count, float share)
         {
             var b = Bounds;
             count = Mathf.Max(1, count);
             index = Mathf.Clamp(index, 0, count - 1);
-            float w = b.width * 0.88f, h = b.height * 0.84f;
+            share = Mathf.Clamp(share, 0.1f, 1f);
+            float w = b.width * 0.88f, h = b.height * 0.84f * share;
+            float bottom = b.yMin + b.height * 0.08f; // the full grid's own bottom margin
 
             // Rows that give the roomiest cells.
             int rows = 1;
@@ -222,7 +326,7 @@ namespace Survivor
             float a = index * 2.39996323f;
             float jx = Mathf.Cos(a) * 0.18f * w * cellW;
             float jz = Mathf.Sin(a) * 0.18f * h / rows;
-            return new Vector3(b.center.x - w * 0.5f + u * w + jx, 0f, b.center.y - h * 0.5f + v * h + jz);
+            return new Vector3(b.center.x - w * 0.5f + u * w + jx, 0f, bottom + v * h + jz);
         }
 
         /// <summary>A random point inside the band.</summary>
@@ -230,6 +334,15 @@ namespace Survivor
         {
             var b = Bounds;
             return new Vector3(Random.Range(b.xMin + inset, b.xMax - inset), 0f, Random.Range(b.yMin + inset, b.yMax - inset));
+        }
+
+        /// <summary>A random point in the lower <paramref name="share"/> of the band (<see cref="LineupShare"/>).</summary>
+        public static Vector3 RandomPoint(float inset, float share)
+        {
+            var b = Bounds;
+            float zMin = b.yMin + inset, zMax = b.yMin + b.height * Mathf.Clamp01(share) - inset;
+            if (zMax < zMin) zMin = zMax = b.yMin + b.height * Mathf.Clamp01(share) * 0.5f;
+            return new Vector3(Random.Range(b.xMin + inset, b.xMax - inset), 0f, Random.Range(zMin, zMax));
         }
 
         public static Vector3 Clamp(Vector3 p, float inset = 0f)

@@ -11,6 +11,7 @@ namespace Survivor
     ///   sexual words, links, phone numbers, e-mails, emoji only). Long messages are cut (~40 characters), shouting is
     ///   softened ("JE SUIS LÀ" -> "Je suis là"), runs of the same character are shortened ("trooooop" -> "trooop").
     /// - <see cref="Name"/>: a viewer name safe to show anywhere (an offensive one is masked: "f***"). Cached.
+    /// Both turn "fancy font" letters (𝓛𝓮𝓪, ʟᴇᴀ, Ⓛⓔⓐ, 🅻🅴🅰) back into plain ones: the fonts draw them, the word check reads them.
     /// The word check folds case and accents, reads common leetspeak (0->o, 1->i, 3->e, 4->a, 5->s, @->a, $->s),
     /// Cyrillic look-alikes, stretched letters ("puuuute"), spaced letters ("p u t e") and one-star censoring ("f*ck").
     /// Words that are innocent inside others (con / contrat, pute / dispute, nique / unique) only match as whole words.
@@ -163,7 +164,9 @@ namespace Survivor
             if (nameCache.TryGetValue(raw, out var cached)) return cached;
             string s = Clean(raw, NameMaxLength).Replace('<', '‹').Replace('>', '›');
             if (s.Length == 0) s = "joueur";
-            else if (IsOffensiveClean(s) || NameHasRoot(s)) s = Mask(s);
+            // A name is shown (and spoken) for hours with nobody watching: no link nor phone number either, like the bubbles.
+            // TikTok's default nickname ("user" + 10-13 digits) is not a phone number: thousands of real viewers carry it.
+            else if (IsOffensiveClean(s) || NameHasRoot(s) || HasLink(s) || (HasPhone(s) && !DefaultHandle(s))) s = Mask(s);
             if (nameCache.Count >= NameCacheMax) nameCache.Clear();
             nameCache[raw] = s;
             return s;
@@ -174,18 +177,29 @@ namespace Survivor
         /// <summary>
         /// Composed accents, no control or invisible characters, no emoji or pictographs (surrogate pairs, symbol blocks),
         /// no "Zalgo" marks, spaces collapsed and trimmed, at most <paramref name="max"/> characters.
+        /// The "fancy font" letters TikTok names love (𝓛𝓮𝓪, 𝕷𝖊𝖆, Ⓛⓔⓐ, ｌｅａ, ʟᴇᴀ, 🅻🅴🅰) become plain letters again
+        /// (compatibility normalization + <see cref="PlainLetter"/>): the fonts draw them, the word check reads them.
         /// </summary>
         static string Clean(string raw, int max)
         {
             string s = raw;
-            try { s = s.Normalize(NormalizationForm.FormC); }
-            catch (ArgumentException) { } // a lone surrogate: dropped below anyway
+            try { s = s.Normalize(NormalizationForm.FormKC); }
+            catch (Exception) { } // a lone surrogate (dropped below anyway), or a runtime without the tables: raw text
             sb.Clear();
             bool space = false;
             for (int i = 0; i < s.Length && sb.Length < max; i++)
             {
                 char c = s[i];
-                if (char.IsSurrogate(c)) continue;
+                if (char.IsSurrogate(c))
+                {
+                    // Emoji and other astral characters go; the enclosed "🅻🅴🅰" letters come back as letters.
+                    if (!char.IsHighSurrogate(c) || i + 1 >= s.Length || !char.IsLowSurrogate(s[i + 1])) continue;
+                    int cp = char.ConvertToUtf32(c, s[i + 1]);
+                    i++;
+                    if (cp >= 0x1F130 && cp <= 0x1F189 && (cp - 0x1F130) % 32 < 26) c = (char)('A' + (cp - 0x1F130) % 32);
+                    else continue;
+                }
+                else c = PlainLetter(c);
                 if (c < ' ' || char.IsWhiteSpace(c))
                 {
                     space = sb.Length > 0;
@@ -200,6 +214,39 @@ namespace Survivor
                 sb.Append(c);
             }
             return sb.ToString();
+        }
+
+        /// <summary>The "small caps" letters (ʟᴇᴀ): no compatibility mapping, and the fonts may not have them.</summary>
+        static char PlainLetter(char c)
+        {
+            switch (c)
+            {
+                case 'ᴀ': return 'a';
+                case 'ʙ': return 'b';
+                case 'ᴄ': return 'c';
+                case 'ᴅ': return 'd';
+                case 'ᴇ': return 'e';
+                case 'ꜰ': return 'f';
+                case 'ɢ': return 'g';
+                case 'ʜ': return 'h';
+                case 'ɪ': return 'i';
+                case 'ᴊ': return 'j';
+                case 'ᴋ': return 'k';
+                case 'ʟ': return 'l';
+                case 'ᴍ': return 'm';
+                case 'ɴ': return 'n';
+                case 'ᴏ': return 'o';
+                case 'ᴘ': return 'p';
+                case 'ʀ': return 'r';
+                case 'ꜱ': return 's';
+                case 'ᴛ': return 't';
+                case 'ᴜ': return 'u';
+                case 'ᴠ': return 'v';
+                case 'ᴡ': return 'w';
+                case 'ʏ': return 'y';
+                case 'ᴢ': return 'z';
+                default: return c;
+            }
         }
 
         /// <summary>Characters that draw nothing, draw a box in the UI fonts, or stack into "Zalgo" text.</summary>
@@ -295,6 +342,15 @@ namespace Survivor
                 if ((a == "point" || a == "dot") && tlds.Contains(plainWords[i])) return true;
             }
             return false;
+        }
+
+        /// <summary>"user8273645123": the name TikTok gives an account nobody renamed.</summary>
+        static bool DefaultHandle(string s)
+        {
+            if (s.Length < 5 || !s.StartsWith("user", StringComparison.OrdinalIgnoreCase)) return false;
+            for (int i = 4; i < s.Length; i++)
+                if (s[i] < '0' || s[i] > '9') return false;
+            return true;
         }
 
         /// <summary>At least 8 digits in one run (spaces, dots, dashes, slashes, brackets and "+" allowed between them).</summary>

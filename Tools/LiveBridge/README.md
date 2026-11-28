@@ -55,7 +55,7 @@ node bridge.js --fake
 
 Pas besoin de `npm install` pour ça. Le pont invente un live crédible : des commentaires, des likes, des cadeaux de toutes les tailles (combos de roses, Doughnut, Confetti, Money Gun, Galaxy), des follows, des partages, quelqu'un qui rejoint le fan club (le cadeau « Heart Me »), un Super Fan, le nombre de spectateurs. Il envoie aussi exprès des doublons et un combo sans fin, pour vérifier que le jeu compte chaque cadeau une seule fois.
 
-Avec `"tiktok": true` et `"tiktokSource": "bridge"`, lance le mode live : toute la chaîne est testée comme pendant un vrai live. (Quand TikTok est activé, les faux spectateurs automatiques du jeu sont coupés ; F9 les rallume.)
+Avec `"tiktok": true` et `"tiktokSource": "bridge"`, lance le mode live : toute la chaîne est testée comme pendant un vrai live. (Quand TikTok est activé, les faux spectateurs du jeu sont verrouillés : Ctrl+F12 les déverrouille, puis F9 pour le remplissage automatique.)
 
 ### Options
 
@@ -79,7 +79,7 @@ Avec `"tiktok": true` et `"tiktokSource": "bridge"`, lance le mode live : toute 
   ```
   ou, une fois pour toute la fenêtre PowerShell : `$env:EULER_API_KEY="TA_CLE"` puis `node bridge.js ton_pseudo`.
 - **« TikTok refuse la connexion »** ou plus rien ne marche : mets la bibliothèque à jour (`npm install tiktok-live-connector@latest` dans ce dossier), attends un peu (TikTok bloque parfois une adresse IP quelques heures après trop d'essais), essaie un autre réseau (partage de connexion du téléphone), ou passe sur **TikFinity** (`"tiktokSource": "tikfinity"`).
-- Le live continue de toute façon : le jeu tourne sans événements, et le simulateur (F8, G, L…) reste disponible.
+- Le live continue de toute façon : le jeu tourne sans événements. Le simulateur (Ctrl+F12, puis F8, G, L…) sert aux tests, jamais pendant un vrai live.
 
 ---
 

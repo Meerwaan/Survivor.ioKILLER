@@ -112,6 +112,7 @@ namespace Survivor.EditorTools
 
             var r = new Roster { zombie = zombie, runner = runner, brute = brute, spitter = spitter, boss = boss };
             CreateNewEnemies(p, r);
+            BuildPatron(false); // the live mode's boss, on the solo boss's numbers (PrototypeBuilder.Patron.cs)
 
             var postFx = CreatePostProfile();
             BuildScene(m, p, postFx, r);
@@ -1023,6 +1024,20 @@ namespace Survivor.EditorTools
 
             var upgrades = player.AddComponent<UpgradeManager>();
             upgrades.startingWeapon = AddWeapons(player, gas.transform, m, p);
+
+            // Beauty pass 2026-11-27: a soft cold light straight above the hero. In the night street the eye finds
+            // him at once, and the Ambrés that come close step out of the dark. Off with the player in the live mode.
+            var heroLight = new GameObject("Hero Light").AddComponent<Light>();
+            heroLight.transform.SetParent(player.transform, false);
+            heroLight.transform.localPosition = new Vector3(0f, 7f, 0f);
+            heroLight.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            heroLight.type = LightType.Spot;
+            heroLight.spotAngle = 95f;
+            heroLight.innerSpotAngle = 25f;
+            heroLight.range = 14f;
+            heroLight.intensity = 22f;
+            heroLight.color = new Color(0.92f, 0.95f, 1f);
+            heroLight.shadows = LightShadows.None;
 
             return player;
         }

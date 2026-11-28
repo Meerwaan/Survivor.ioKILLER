@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading;
 
 namespace Survivor
 {
@@ -64,6 +65,7 @@ namespace Survivor
         readonly Dictionary<string, long> lastShare = new();
         readonly Dictionary<string, long> lastSub = new();
         long lastTotalLikes = -1;
+        long lastEventAt = -1;
         bool live;
         volatile string status = "";
 
@@ -81,6 +83,19 @@ namespace Survivor
 
         /// <summary>Last status line (the bridge's own words while it retries), for a HUD or a log.</summary>
         public string Status => status;
+
+        /// <summary>
+        /// Seconds since the last event from the live (any viewer event or viewer count), -1 before the first one.
+        /// The operator panel uses it: a source that silently lost the live still has its socket open. Any thread.
+        /// </summary>
+        public float SecondsSinceLastEvent
+        {
+            get
+            {
+                long at = Interlocked.Read(ref lastEventAt);
+                return at < 0 ? -1f : (Now - at) / 1000f;
+            }
+        }
 
         long Now => clock.ElapsedMilliseconds;
 
@@ -145,7 +160,7 @@ namespace Survivor
                 case "roomUser":
                 {
                     EventArrived();
-                    int? viewers = MiniJson.Int(d, "viewerCount");
+                    int? viewers = MiniJson.Int(d, "viewerCount") ?? MiniJson.Int(d, "totalUser");
                     if (viewers.HasValue && viewers.Value >= 0) sink.ViewerCount(viewers.Value);
                     return;
                 }
@@ -157,13 +172,13 @@ namespace Survivor
 
             if (!ReadUser(d, out var user)) return;
             EventArrived();
-            string msgId = MiniJson.Str(d, "msgId");
+            string msgId = MiniJson.Str(d, "msgId") ?? MiniJson.Str(MiniJson.Obj(d, "common"), "msgId");
 
             switch (ev)
             {
                 case "chat":
                     if (Seen("chat", msgId)) return;
-                    sink.Comment(user, MiniJson.Str(d, "comment") ?? "");
+                    sink.Comment(user, MiniJson.Str(d, "comment") ?? MiniJson.Str(d, "content") ?? "");
                     return;
                 case "gift":
                     OnGift(d, user, msgId);
@@ -173,12 +188,11 @@ namespace Survivor
                     OnLike(d, user);
                     return;
                 case "member":
-                {
+                    // Someone opens the live (actionId 1 in tiktok-live-connector 1.x; other values are not
+                    // documented). Every member event counts: an arrival only ever announces a regular, once per live.
                     if (Seen("member", msgId)) return;
-                    int? action = MiniJson.Int(d, "actionId");
-                    if (!action.HasValue || action.Value == 1) sink.Arrive(user); // 1 = joined the room
+                    sink.Arrive(user);
                     return;
-                }
                 case "follow":
                     if (!Seen("social", msgId)) OnFollow(user);
                     return;
@@ -211,6 +225,7 @@ namespace Survivor
         /// <summary>A real live event: the source is attached to a live.</summary>
         void EventArrived()
         {
+            Interlocked.Exchange(ref lastEventAt, Now);
             if (live) return;
             live = true;
             status = $"événements reçus ({source})";
@@ -239,13 +254,28 @@ namespace Survivor
                 }
                 id = "@" + handle; // no numeric id in this event: the handle still keeps the viewer apart
             }
-            string name = !string.IsNullOrWhiteSpace(nick) ? nick.Trim() : !string.IsNullOrEmpty(handle) ? handle : id;
+            // The nickname as TikTok shows it, unless the HUD fonts can't draw it (only emoji, Arabic / Hebrew drawn
+            // reversed and unjoined, Chinese...): then the @handle, always plain letters, that the viewer knows too.
+            string name = Readable(nick) ? nick.Trim() : !string.IsNullOrEmpty(handle) ? handle
+                : !string.IsNullOrWhiteSpace(nick) ? nick.Trim() : id;
             user = new LiveUserInfo(Platform, id, name);
+            if (!string.IsNullOrEmpty(handle)) user.handle = handle; // "duel @handle" (LiveRivalry)
 
-            bool? subscriber = MiniJson.Bool(d, "isSubscriber") ?? MiniJson.Bool(u, "isSubscriber");
-            bool? moderator = MiniJson.Bool(d, "isModerator") ?? MiniJson.Bool(u, "isModerator");
+            // tiktok-live-connector 2.x nests the relation to the creator in "userIdentity" and the fan club in
+            // "user.fansClub.data": read as a fallback, in case the source ever sends that shape.
+            var ident = MiniJson.Obj(d, "userIdentity") ?? MiniJson.Obj(u, "userIdentity");
+            var fans = MiniJson.Obj(u, "fansClub");
+            fans = MiniJson.Obj(fans, "data") ?? fans;
+
+            bool? subscriber = MiniJson.Bool(d, "isSubscriber") ?? MiniJson.Bool(u, "isSubscriber") ?? MiniJson.Bool(ident, "isSubscriberOfAnchor");
+            bool? moderator = MiniJson.Bool(d, "isModerator") ?? MiniJson.Bool(u, "isModerator") ?? MiniJson.Bool(ident, "isModeratorOfAnchor");
             int? followRole = MiniJson.Int(d, "followRole") ?? MiniJson.Int(u, "followRole");
-            int? level = MiniJson.Int(d, "teamMemberLevel") ?? MiniJson.Int(u, "teamMemberLevel");
+            if (!followRole.HasValue && ident != null)
+            {
+                if (MiniJson.Bool(ident, "isMutualFollowingWithAnchor") == true) followRole = 2;
+                else followRole = MiniJson.Bool(ident, "isFollowerOfAnchor") is bool f ? (f ? 1 : 0) : (int?)null;
+            }
+            int? level = MiniJson.Int(d, "teamMemberLevel") ?? MiniJson.Int(u, "teamMemberLevel") ?? MiniJson.Int(fans, "level");
 
             // Badges, when the summary fields are missing (badgeSceneType 1 = moderator, 4 / 7 = subscriber, 10 = fan club).
             var badges = MiniJson.List(d, "userBadges") ?? MiniJson.List(u, "userBadges");
@@ -279,6 +309,32 @@ namespace Survivor
         }
 
         static string First(string a, string b) => !string.IsNullOrEmpty(a) ? a : !string.IsNullOrEmpty(b) ? b : null;
+
+        /// <summary>
+        /// True when the nickname has a letter or digit the HUD fonts draw (Latin, Greek, Cyrillic, or the "fancy"
+        /// mathematical letters ChatFilter maps back to plain ones) and no right-to-left script (Unity's text draws it
+        /// reversed and unjoined). Thread-safe (no shared state): it runs on the socket thread.
+        /// </summary>
+        static bool Readable(string s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return false;
+            bool any = false;
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (char.IsHighSurrogate(c) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]))
+                {
+                    int cp = char.ConvertToUtf32(c, s[i + 1]);
+                    if ((cp >= 0x1D400 && cp <= 0x1D6A3) || (cp >= 0x1D7CE && cp <= 0x1D7FF)) any = true; // 𝐀 𝓐 𝔸 𝟏...
+                    i++;
+                    continue;
+                }
+                if ((c >= '֐' && c <= 'ࣿ') || (c >= 'יִ' && c <= '﷿') || (c >= 'ﹰ' && c <= '﻿')) return false;
+                if (!char.IsLetterOrDigit(c)) continue;
+                if (c < '֐' || (c >= 'ᴀ' && c <= '῿') || (c >= '０' && c <= 'ｚ')) any = true;
+            }
+            return any;
+        }
 
         // ---------- Gifts ----------
 
@@ -349,8 +405,8 @@ namespace Survivor
 
         void OnLike(Dictionary<string, object> d, LiveUserInfo user)
         {
-            int? batch = MiniJson.Int(d, "likeCount");
-            long? total = MiniJson.Long(d, "totalLikeCount");
+            int? batch = MiniJson.Int(d, "likeCount") ?? MiniJson.Int(d, "count");
+            long? total = MiniJson.Long(d, "totalLikeCount") ?? MiniJson.Long(d, "total");
             int count;
             if (batch.HasValue && batch.Value > 0) count = batch.Value;
             else if (total.HasValue && lastTotalLikes >= 0 && total.Value > lastTotalLikes)

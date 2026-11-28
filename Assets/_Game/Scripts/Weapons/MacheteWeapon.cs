@@ -74,18 +74,36 @@ namespace Survivor
             foreach (var b in blades) b.localScale = Vector3.one * BladeScale;
         }
 
-        /// <summary>Live mode: a thinner, shorter, fainter trail (the swirls of two dozen candidates hid the fight).</summary>
+        static readonly int GlowId = Shader.PropertyToID("_Glow");
+
+        /// <summary>
+        /// Live mode: a thinner, shorter, fainter trail (the swirls of two dozen candidates hid the fight), in the viewer's
+        /// color, and the steel catches that color on its rim (Docs/ModeLive.md 17): a blade far from its owner still
+        /// says whose it is.
+        /// </summary>
         void LiveTrail(Transform blade)
         {
+            bool owned = LiveClarity.TryOwnerColor(Owner, out var owner);
             var trail = blade.GetComponentInChildren<TrailRenderer>();
-            if (!trail) return;
-            trail.widthMultiplier *= liveTrailWidth;
-            trail.time *= liveTrailTime;
-            Color a = trail.startColor, b = trail.endColor;
-            a.a *= liveTrailAlpha;
-            b.a *= liveTrailAlpha;
-            trail.startColor = a;
-            trail.endColor = b;
+            if (trail)
+            {
+                trail.widthMultiplier *= liveTrailWidth;
+                trail.time *= liveTrailTime;
+                Color a = owned ? LiveClarity.Tint(owner) : trail.startColor, b = owned ? a : trail.endColor;
+                a.a = trail.startColor.a * liveTrailAlpha * (owned ? 1.4f : 1f);
+                b.a = 0f;
+                trail.startColor = a;
+                trail.endColor = b;
+            }
+            if (!owned) return;
+            var block = new MaterialPropertyBlock();
+            foreach (var r in blade.GetComponentsInChildren<Renderer>())
+            {
+                if (r is TrailRenderer || !r.sharedMaterial || !r.sharedMaterial.HasProperty(GlowId)) continue;
+                r.GetPropertyBlock(block);
+                block.SetColor(GlowId, LiveClarity.Tint(owner, 0.7f));
+                r.SetPropertyBlock(block);
+            }
         }
 
         void Update()
@@ -154,7 +172,7 @@ namespace Survivor
                     nextHit[enemy] = now + cooldown;
                     Synergies.Hit(enemy, damage, ep - center, knockback, ItemTag.Lame);
                     SFX.Play(SfxId.Slash, 0.7f, Evolved ? 0.85f : 1f);
-                    if (GameFX.Instance)
+                    if (GameFX.Instance) // live: the spark takes the viewer's color in GameFX (LiveClarity)
                     {
                         if (live) GameFX.Instance.Sparks(ep + Vector3.up, new Color(1.3f, 1.3f, 1.4f), 1);
                         else GameFX.Instance.Sparks(ep + Vector3.up, new Color(2f, 2f, 2.2f), 2);

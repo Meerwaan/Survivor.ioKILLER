@@ -92,7 +92,8 @@ namespace Survivor.EditorTools
             DressPickup(p.rewardChest, "Cache");
 
             // Thrown weapons keep their trails and scripts.
-            DressMesh(p.blade, "Weapons", "Machete", artMats.body, "Blade", "Handle");
+            // No outline on the blade (M_CordonDecor): two dozen candidates' blades with a dark rim read as thick black knives.
+            DressMesh(p.blade, "Weapons", "Machete", artMats.decor ? artMats.decor : artMats.body, "Blade", "Handle");
             DressMesh(p.bottle, "Weapons", "MolotovBottle", glowMat, "Glass", "Rag");
             DressMesh(p.grenade, "Weapons", "Grenade", artMats.body, "Body", "Pin");
             DressMesh(p.saw, "Weapons", "SawBlade", artMats.body, "Disc", "Tooth*", "Hub");

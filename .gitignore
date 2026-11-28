@@ -70,3 +70,6 @@ Tools/Blender/**/__pycache__/
 
 # SURVIS live: the owner's own platform settings (channel names), created by the game
 /survis_config.json
+
+# SURVIS promo: the recorded clips (heavy MP4s, kept out of git)
+/Promo/

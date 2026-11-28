@@ -17,18 +17,55 @@ namespace Survivor
     ///             slanted tags ("/  /") for phases and labels; solid score boxes; a draining ring for countdowns.
     ///   Motion    things slide or pop in with an ease-out (0.25-0.35 s), numbers pulse when they change, gold plates get
     ///             a shine that sweeps across every few seconds, the live dot blinks.
+    ///   Space     (version 7, "un rendu pro, aéré, qu'on arrive à tout lire") a 48 px side margin: no card touches the
+    ///             screen's edge; 16 px between cards, 24 px inside them; every card's text starts on the same left line
+    ///             (margin + 24). At most three blocks per screen, one focal point per moment.
     /// </summary>
     public partial class LiveHUD
     {
+        // ---------- Grid and type scale (shared with every live screen: use these, not raw numbers) ----------
+
+        /// <summary>The spacing scale, in canvas units (1080 wide).</summary>
+        static class Space
+        {
+            public const float XS = 8f, S = 16f, M = 24f, L = 32f, XL = 48f;
+        }
+
+        /// <summary>Side margin of every card: nothing of ours closer than this to the screen's left or right edge.</summary>
+        const float Margin = Space.XL;
+        /// <summary>Width of a full-width card (1080 minus both margins = 984).</summary>
+        const float ContentWidth = 1080f - 2f * Margin;
+        /// <summary>Inside a card: text and icons start this far from its edges.</summary>
+        const float CardPad = Space.M;
+        /// <summary>Between two cards (side by side or stacked).</summary>
+        const float CardGap = Space.S;
+        /// <summary>Corner radius of the cards (score boxes and chips use 8-10).</summary>
+        const float CardRadius = 16f;
+
+        /// <summary>
+        /// Type sizes at 1080 wide (exact, no rescaling). Hero = the one call to action, Title = a screen's title (Roboto
+        /// Black Italic), Heading = a card's big words, Body = sentences and names, Label = caps section labels (with
+        /// <see cref="Tracked"/>), Min = the floor: nothing smaller on screen.
+        /// </summary>
+        static class TextSize
+        {
+            public const int Hero = 72, Title = 56, Heading = 40, Body = 32, Label = 26, Min = 24;
+        }
+
         // ---------- Tokens ----------
 
-        /// <summary>Glass plate over the arena (the fight HUD).</summary>
-        static readonly Color Night = new(0.04f, 0.055f, 0.078f, 0.88f);
-        /// <summary>Glass plate of the menus (inscriptions, COUPEZ): nothing moves behind them, so they are denser.</summary>
-        static readonly Color NightSolid = new(0.035f, 0.047f, 0.066f, 0.95f);
+        /// <summary>
+        /// Glass plate over the arena (the fight HUD). The project renders in linear space, where a plate's alpha lets
+        /// much more of the scene through than it looks on paper: 0.86 still reads as "glass" without ghosting.
+        /// </summary>
+        static readonly Color Night = new(0.04f, 0.055f, 0.078f, 0.86f);
+        /// <summary>Glass plate of the menus (inscriptions, COUPEZ): a touch denser, they carry more text.</summary>
+        static readonly Color NightSolid = new(0.035f, 0.047f, 0.066f, 0.9f);
         /// <summary>A raised element on a plate (the clock, a highlighted row).</summary>
         static readonly Color Raised = new(0.09f, 0.11f, 0.145f, 0.96f);
         static readonly Color Hairline = new(1f, 1f, 1f, 0.1f);
+        /// <summary>The 1-2 px border around every glass plate.</summary>
+        static readonly Color Rim = new(1f, 1f, 1f, 0.075f);
         static readonly Color Caption = UIKit.Hex(0x8E9AA8);
         static readonly Color BrandGold = UIKit.Hex(0xF6C445);
         static readonly Color BrandGoldDeep = UIKit.Hex(0xC48E1E);
@@ -66,13 +103,29 @@ namespace Survivor
             return t;
         }
 
+        /// <summary>
+        /// Letter spacing for caps labels ("I N S C R I T S"): UGUI's Text has none, so a hair space (U+200A, 0.1 em in
+        /// Roboto and Inter) goes between the letters. Plain text only (no rich-text tags, no viewer names).
+        /// </summary>
+        static string Tracked(string s)
+        {
+            if (string.IsNullOrEmpty(s) || s.Length < 2) return s ?? "";
+            var b = new System.Text.StringBuilder(s.Length * 2);
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (i > 0) b.Append(' ');
+                b.Append(s[i]);
+            }
+            return b.ToString();
+        }
+
         // ---------- Plates ----------
 
         enum Accent { None, Top, Left, Bottom }
 
         /// <summary>
-        /// Rounded glass plate: the fill, a light hairline along the top, an accent bar in the role color.
-        /// <paramref name="radius"/> in canvas units.
+        /// Rounded glass plate: the fill, a light hairline along the top, a 1-2 px rim all around, an accent bar in the
+        /// role color. <paramref name="radius"/> in canvas units.
         /// </summary>
         static Image Glass(RectTransform r, Color fill, Color accent, Accent edge = Accent.None, float radius = 12f, float accentSize = 5f)
         {
@@ -82,6 +135,13 @@ namespace Survivor
             img.pixelsPerUnitMultiplier = 16f / Mathf.Max(2f, radius);
             img.color = fill;
             img.raycastTarget = false;
+
+            var rim = UIKit.Rect("Rim", r);
+            UIKit.Stretch(rim);
+            var rimImg = UIKit.Image(rim, Rim, UIKit.RoundLineSprite);
+            rimImg.type = Image.Type.Sliced;
+            rimImg.pixelsPerUnitMultiplier = 16f / Mathf.Max(2f, radius);
+            rimImg.raycastTarget = false;
 
             var hair = UIKit.Rect("Hairline", r);
             hair.anchorMin = new Vector2(0f, 1f);
@@ -133,6 +193,49 @@ namespace Survivor
             img.color = color;
             img.raycastTarget = false;
             return img;
+        }
+
+        /// <summary>
+        /// A soft shadow under a card, as its FIRST child (so it moves and scales with it): a blurred dark rect a little
+        /// bigger than the card and dropped a few units. It lifts the card off the busy arena.
+        /// </summary>
+        static Image SoftShadow(RectTransform card, float spread = 18f, float alpha = 0.4f, float drop = 8f)
+        {
+            var s = UIKit.Rect("Shadow", card);
+            s.SetAsFirstSibling();
+            s.anchorMin = Vector2.zero;
+            s.anchorMax = Vector2.one;
+            s.offsetMin = new Vector2(-spread, -spread - drop);
+            s.offsetMax = new Vector2(spread, spread - drop);
+            var img = UIKit.Image(s, new Color(0f, 0f, 0f, alpha), UIKit.GlowSprite);
+            img.type = Image.Type.Sliced;
+            img.raycastTarget = false;
+            return img;
+        }
+
+        /// <summary>
+        /// The standard card: <paramref name="card"/> stays an empty container (pop, slide and fade it freely), with a soft
+        /// shadow and a glass plate (fill, rim, hairline, accent bar) as its first children; everything added to the card
+        /// afterwards draws on top. Returns the plate (to recolor it, or to give it a <see cref="AddShine"/>).
+        /// </summary>
+        static RectTransform Card(RectTransform card, Color fill, Color accent, Accent edge = Accent.Top, float radius = CardRadius,
+            float accentSize = 4f, bool shadow = true)
+        {
+            if (shadow) SoftShadow(card);
+            var plate = UIKit.Rect("Plate", card);
+            UIKit.Stretch(plate);
+            Glass(plate, fill, accent, edge, radius, accentSize);
+            return plate;
+        }
+
+        /// <summary>Resizes a rect placed with <c>Box</c> while keeping its left edge where it is.</summary>
+        static void SetBoxWidth(RectTransform r, float left, float width)
+        {
+            var size = r.sizeDelta;
+            if (Mathf.Approximately(size.x, width)) return;
+            size.x = width;
+            r.sizeDelta = size;
+            r.anchoredPosition = new Vector2(left + width * 0.5f - 540f, r.anchoredPosition.y);
         }
 
         /// <summary>Slanted plate ("/ /"), the show's tag shape. The slant follows the rect's height.</summary>
@@ -193,7 +296,11 @@ namespace Survivor
             public Text label, number;
         }
 
-        static Ring MakeRing(RectTransform parent, Vector2 anchor, Vector2 pos, float size)
+        /// <summary>
+        /// <paramref name="withLabel"/> false: the seconds alone, centered (a small ring has no room for a readable word;
+        /// the label stays, hidden, so callers may still set it).
+        /// </summary>
+        static Ring MakeRing(RectTransform parent, Vector2 anchor, Vector2 pos, float size, bool withLabel = true)
         {
             var g = new Ring { root = UIKit.Rect("Countdown", parent) };
             UIKit.Place(g.root, anchor, pos, new Vector2(size, size));
@@ -217,6 +324,12 @@ namespace Survivor
             g.label = TxtAt(g.root, "", UIKit.BodyBold, Mathf.RoundToInt(size * 0.15f), Caption, TextAnchor.MiddleCenter, size * 0.15f, size * 0.62f,
                 size * 0.7f, size * 0.18f, false, false);
             BestFit(g.label, 10, Mathf.RoundToInt(size * 0.15f));
+            if (!withLabel)
+            {
+                g.label.gameObject.SetActive(false);
+                g.number.fontSize = Mathf.RoundToInt(size * 0.5f);
+                UIKit.Place(g.number.rectTransform, UIKit.Center, new Vector2(0f, 1f), new Vector2(size, size * 0.6f));
+            }
             return g;
         }
 

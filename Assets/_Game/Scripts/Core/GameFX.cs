@@ -95,6 +95,8 @@ namespace Survivor
             public float age, duration, size, alpha = 1f;
             public Color color;
             public bool live;
+            /// <summary>Live: a danger / spectacle effect, never recycled by a minor one while it is on screen.</summary>
+            public bool major;
         }
 
         class Bolt
@@ -102,7 +104,11 @@ namespace Survivor
             public LineRenderer line, core;
             public float age, duration, width;
             public Color color;
-            public bool live;
+            public bool live, major;
+            /// <summary>How much of the bolt's hue the white core takes (0.2 = white-hot; live attacks keep their color).</summary>
+            public float coreHue = 0.2f;
+            /// <summary>Opacity of the wide glow (0-255).</summary>
+            public float glowAlpha = 150f;
         }
 
         /// <summary>Danger telegraph: a thin fixed outline and a soft disc that fills it up until impact.</summary>
@@ -447,6 +453,45 @@ namespace Survivor
             return new Bolt { line = glow, core = core };
         }
 
+        // ---------- Live readability (LiveClarity, Docs/ModeLive.md 17) ----------
+
+        enum Tier { Major, Attack, Minor }
+
+        /// <summary>
+        /// What this call is: Major (solo, danger, spectacles, personal moments: drawn as asked), Attack (a live
+        /// candidate's weapon: its viewer's color, under the bloom, on a budget) or Minor (the live's likes, levels and
+        /// gore: on a budget, dimmer as the crowd grows).
+        /// </summary>
+        static Tier Classify(out Color owner)
+        {
+            owner = default;
+            if (!LiveClarity.On || LiveClarity.IsMajor) return Tier.Major;
+            if (LiveClarity.TryOwnerColor(Combat.Attacker, out owner))
+            {
+                LiveClarity.Note();
+                return Tier.Attack;
+            }
+            return Tier.Minor;
+        }
+
+        /// <summary>
+        /// Next pool slot. A minor effect never recycles a major one still on screen (it is skipped instead): the red
+        /// circle of a drone strike can't be wiped out by a muzzle flash.
+        /// </summary>
+        static Shape NextShape(Shape[] pool, ref int next, bool major)
+        {
+            for (int tries = 0; tries < pool.Length; tries++)
+            {
+                var s = pool[next];
+                next = (next + 1) % pool.Length;
+                if (major || !s.live || !s.major) return s;
+            }
+            return null;
+        }
+
+        /// <summary>Particle count of gore and dust for a minor / attack effect in the live (never below 1).</summary>
+        static int Thinned(int count) => Mathf.Max(1, Mathf.CeilToInt(count * LiveClarity.Thin));
+
         // ---------- Particles ----------
 
         static readonly Color HumanBloodA = new(0.26f, 0f, 0f), HumanBloodB = new(0.52f, 0.02f, 0.01f);
@@ -470,6 +515,7 @@ namespace Survivor
         {
             if (count <= 0 || !blood) return;
             if (IsHumanRed(a) && IsHumanRed(b)) count = Mathf.Min(count, 10);
+            if (Classify(out _) != Tier.Major) count = Thinned(count);
             var p = new ParticleSystem.EmitParams { position = position, applyShapeToPosition = true, startColor = a };
             int half = count / 2;
             blood.Emit(p, count - half);
@@ -499,6 +545,7 @@ namespace Survivor
                 return;
             }
             if (count <= 0 || !gibs) return;
+            if (Classify(out _) != Tier.Major) count = Thinned(count);
             var p = new ParticleSystem.EmitParams { position = position, applyShapeToPosition = true };
             int meat = count / 3, shade = count / 4;
             p.startColor = color;
@@ -520,6 +567,16 @@ namespace Survivor
         public void Sparks(Vector3 position, Color color, int count, float speedMult = 1f)
         {
             if (count <= 0 || !sparks) return;
+            var tier = Classify(out var owner);
+            if (tier != Tier.Major)
+            {
+                // Live: on a budget, fewer as the crowd grows, a bit dimmer; a candidate's impacts in its viewer's color
+                // (the sparks on an enemy say who is hitting it), shorter streaks that stay on the target.
+                count = LiveClarity.Take(LiveClarity.Kind.Spark, Mathf.CeilToInt(count * LiveClarity.Thin));
+                if (count <= 0) return;
+                color = tier == Tier.Attack ? LiveClarity.Tint(owner, 0.8f) : (Color)Clamp(color) * 0.8f;
+                speedMult *= 0.7f;
+            }
             var p = new ParticleSystem.EmitParams { position = position, applyShapeToPosition = true, startColor = Clamp(color) };
             if (Mathf.Abs(speedMult - 1f) > 0.01f)
             {
@@ -537,6 +594,13 @@ namespace Survivor
         public void Embers(Vector3 position, float radius, int count, Color color)
         {
             if (count <= 0 || !embers) return;
+            var tier = Classify(out var owner);
+            if (tier != Tier.Major)
+            {
+                count = LiveClarity.Take(LiveClarity.Kind.Spark, Mathf.CeilToInt(count * LiveClarity.Thin));
+                if (count <= 0) return;
+                if (tier == Tier.Attack) color = LiveClarity.Tint(owner, 0.8f);
+            }
             var p = new ParticleSystem.EmitParams { startColor = Clamp(color) };
             for (int i = 0; i < count; i++)
             {
@@ -559,6 +623,13 @@ namespace Survivor
         public void Smoke(Vector3 position, float radius, int count, float size, Color color, float rise = 0.7f)
         {
             if (count <= 0 || !smoke) return;
+            if (Classify(out _) != Tier.Major)
+            {
+                // Live: smoke hides the set and the crowd under it, the first thing to go.
+                count = LiveClarity.Take(LiveClarity.Kind.Puff, Mathf.CeilToInt(count * LiveClarity.Thin));
+                if (count <= 0) return;
+                color.a *= LiveClarity.Dim;
+            }
             var p = new ParticleSystem.EmitParams { startColor = color };
             for (int i = 0; i < count; i++)
             {
@@ -611,11 +682,24 @@ namespace Survivor
         public void Ring(Vector3 position, float radius, Color color, float duration = 0.35f)
         {
             if (radius <= 0f) return;
-            var s = rings[nextRing];
-            nextRing = (nextRing + 1) % rings.Length;
+            float fade = 1f;
+            var tier = Classify(out var owner);
+            if (tier != Tier.Major)
+            {
+                // Live: no wide wave outside danger and spectacles, a budget per second, dimmer as the crowd grows; a
+                // candidate's blast ring keeps its real radius (it is the damage area) in its viewer's color.
+                if (!LiveClarity.Spend(LiveClarity.Kind.Ring)) return;
+                radius = Mathf.Min(radius, WaveRadius);
+                color = tier == Tier.Attack ? LiveClarity.Tint(owner) : CapHdr(color, LiveClarity.MinorHdr);
+                fade = LiveClarity.Dim;
+                duration = Mathf.Min(duration, 0.35f);
+            }
+            var s = NextShape(rings, ref nextRing, tier == Tier.Major);
+            if (s == null) return;
             bool wave = radius > WaveRadius && waveMaterial;
             s.r.sharedMaterial = wave ? waveMaterial : ringMaterial;
-            s.alpha = wave ? Mathf.Lerp(0.7f, 0.4f, Mathf.InverseLerp(WaveRadius, 9f, radius)) : 1f;
+            s.alpha = (wave ? Mathf.Lerp(0.7f, 0.4f, Mathf.InverseLerp(WaveRadius, 9f, radius)) : 1f) * fade;
+            s.major = tier == Tier.Major;
             Begin(s, new Vector3(position.x, 0.06f + nextRing * 0.001f, position.z), radius, CapHdr(color, wave ? WaveHdr : RingHdr), duration);
         }
 
@@ -623,12 +707,24 @@ namespace Survivor
         public void Flash(Vector3 position, float radius, Color color, float duration = 0.18f)
         {
             if (radius <= 0f) return;
-            var s = flashes[nextFlash];
-            nextFlash = (nextFlash + 1) % flashes.Length;
+            float whiten = 0.25f, fade = 1f;
+            var tier = Classify(out var owner);
+            if (tier != Tier.Major)
+            {
+                // Live: two dozen muzzles a second strobed the whole stage. Now a budget per second, smaller and dimmer
+                // as the crowd grows, under the bloom, in the shooter's viewer color with no white-hot core.
+                if (!LiveClarity.Spend(LiveClarity.Kind.Flash)) return;
+                radius *= LiveClarity.Shrink;
+                color = tier == Tier.Attack ? LiveClarity.Tint(owner) : CapHdr(color, LiveClarity.MinorHdr);
+                fade = LiveClarity.Dim;
+                whiten = 0.06f;
+            }
+            var s = NextShape(flashes, ref nextFlash, tier == Tier.Major);
+            if (s == null) return;
             radius = Mathf.Min(radius, MaxFlashRadius);
             Color c = CapHdr(color, FlashHdr);
             float m = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
-            c = Color.Lerp(c, new Color(m, m, m, c.a), 0.25f); // a hotter, whiter core
+            c = Color.Lerp(c, new Color(m, m, m, c.a), whiten); // a hotter, whiter core
             var view = Cam();
             if (view)
             {
@@ -636,7 +732,8 @@ namespace Survivor
                 position += (view.position - position).normalized * Mathf.Min(radius, 2f);
                 s.t.rotation = view.rotation * Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
             }
-            s.alpha = 1f;
+            s.alpha = fade;
+            s.major = tier == Tier.Major;
             Begin(s, position, radius, c, Mathf.Clamp(duration, 0.04f, 0.16f));
             UpdateFlash(s);
         }
@@ -751,8 +848,29 @@ namespace Survivor
 
         public void Lightning(Vector3 from, Vector3 to, Color color, float width = 0.18f, float duration = 0.18f)
         {
-            var b = bolts[nextBolt];
-            nextBolt = (nextBolt + 1) % bolts.Length;
+            float coreHue = 0.2f, glowAlpha = 150f;
+            var tier = Classify(out var owner);
+            if (tier != Tier.Major)
+            {
+                // Live: the chains ARE the tesla's attack, so most are kept, but in the viewer's color (the core takes
+                // the hue instead of going white-hot), a bit thinner and fainter as the crowd grows.
+                if (!LiveClarity.Spend(LiveClarity.Kind.Bolt)) return;
+                if (tier == Tier.Attack) color = LiveClarity.Tint(owner);
+                width *= Mathf.Lerp(1f, 0.75f, LiveClarity.Load);
+                coreHue = 0.6f;
+                glowAlpha = Mathf.Lerp(120f, 85f, LiveClarity.Load);
+            }
+            Bolt b = null;
+            for (int tries = 0; tries < bolts.Length && b == null; tries++)
+            {
+                var candidate = bolts[nextBolt];
+                nextBolt = (nextBolt + 1) % bolts.Length;
+                if (tier == Tier.Major || !candidate.live || !candidate.major) b = candidate;
+            }
+            if (b == null) return;
+            b.major = tier == Tier.Major;
+            b.coreHue = coreHue;
+            b.glowAlpha = glowAlpha;
 
             Vector3 d = to - from;
             Vector3 side = Vector3.Cross(d.normalized, Vector3.up);
@@ -784,11 +902,11 @@ namespace Survivor
         {
             float a = 1f - k * k;
             var c = Clamp(b.color);
-            Color glow = new Color32(c.r, c.g, c.b, (byte)(a * 150f));
+            Color glow = new Color32(c.r, c.g, c.b, (byte)(a * b.glowAlpha));
             b.line.startColor = glow;
             b.line.endColor = glow;
             b.line.widthMultiplier = b.width * 2.2f * (1f + (1f - k) * 0.4f);
-            Color hot = Color.Lerp(Color.white, (Color)c, 0.2f);
+            Color hot = Color.Lerp(Color.white, (Color)c, b.coreHue);
             hot.a = a;
             b.core.startColor = hot;
             b.core.endColor = hot;
@@ -859,7 +977,7 @@ namespace Survivor
             float grow = k < 0.2f ? Mathf.Lerp(0.55f, 1.1f, k / 0.2f) : Mathf.Lerp(1.1f, 0.85f, (k - 0.2f) / 0.8f);
             float d = s.size * 2.3f * grow;
             s.t.localScale = new Vector3(d, d, 1f);
-            SetColor(s, (1f - k) * (1f - k));
+            SetColor(s, (1f - k) * (1f - k) * s.alpha);
         }
 
         static readonly float[] HaloSize = { 1f, 1.3f, 1.75f };

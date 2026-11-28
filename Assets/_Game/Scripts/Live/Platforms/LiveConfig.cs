@@ -45,8 +45,36 @@ namespace Survivor
         public int twitchSubTier2 = 1000;
         public int twitchSubTier3 = 2500;
 
-        /// <summary>Fake viewers (F8, G, L...). Their automatic stream only starts on its own when no platform is set.</summary>
+        /// <summary>
+        /// Fake viewers (F8, G, L...). Their automatic stream only starts on its own when no platform is set; with a real
+        /// platform set they are locked (no key works) until the operator presses Ctrl+F12 (LiveMode).
+        /// </summary>
         public bool simulator = true;
+
+        /// <summary>Height of the SURVIS.exe window in pixels (width = 9/16 of it); 0 = as tall as the screen allows, 1920 at most.</summary>
+        public int windowHeight;
+
+        /// <summary>
+        /// Version 8 (Docs/ModeLive.md 20): a viewer signs up by naming a weapon in the chat ("pompe", "revolver"...).
+        /// false = any message signs up (the old rule). A gift always signs up.
+        /// </summary>
+        public bool inscriptionParArme = true;
+        /// <summary>The owner's promo line, shown on the strip at the inscriptions every other round (empty = none).</summary>
+        public string promo = "SURVIS ARRIVE SUR MOBILE · ABONNE-TOI";
+        /// <summary>The commentator's voice (Live/LiveCommentator.cs): "normal", "discret" (the key moments only) or "coupe".</summary>
+        public string commentateur = "normal";
+        /// <summary>A Windows French voice: "Julie", "Paul" or "Hortense".</summary>
+        public string voixCommentateur = "Julie";
+        /// <summary>
+        /// 0 to 1: the voice's fader. Every phrase is already EQ'd and brought to the same loudness (Audio/VoiceDsp.cs),
+        /// and the live SFX mix is set against 0.9 (Audio/SFX.cs LiveDefFor): the voice sits about 2 dB over the show's beats.
+        /// </summary>
+        public float volumeCommentateur = 0.9f;
+        /// <summary>
+        /// Speed: 1 = the engine's normal, 1.1 a bit lively (0.5 to 3). Kept at 1.1: measured, Julie at 1.0 says about
+        /// 4.4 syllables a second, slower than a French host (5 to 6); 1.1 is still under it.
+        /// </summary>
+        public float debitCommentateur = 1.1f;
 
         static readonly string[] Help =
         {
@@ -58,7 +86,13 @@ namespace Survivor
             "tiktokSubValue : un abonnement TikTok (Super Fan) compte comme un cadeau de ce nombre de pièces.",
             "twitchChannel : le nom de ta chaîne Twitch (ex. \"machaine\") pour lire son chat ; vide = pas de Twitch.",
             "twitchPrimeValue, twitchSubTier1, twitchSubTier2, twitchSubTier3 : un abonnement Twitch (Prime, niveau 1, 2, 3) compte comme un cadeau de ce nombre de pièces. 1 Bit = 1 pièce.",
-            "simulator : true = les faux spectateurs au clavier (F8, F9, G, L, K, P, U, J, R...). Le remplissage automatique ne démarre tout seul que si ni TikTok ni Twitch ne sont réglés (F9 pour l'allumer quand même).",
+            "simulator : true = les faux spectateurs au clavier (F8, F9, G, L, K, P, U, J, R...). Si TikTok ou Twitch est réglé, ils sont verrouillés : Ctrl+F12 les déverrouille pour un test (bandeau MODE TEST à l'écran), puis relance le jeu avant le vrai live.",
+            "windowHeight : hauteur de la fenêtre de SURVIS.exe en pixels (la largeur suit en 9/16). 0 = aussi grande que l'écran le permet (1920 au plus). Exemple : 1920 sur un écran 4K ou tourné en vertical.",
+            "inscriptionParArme : true = pour jouer, on écrit le nom d'une arme (pompe, revolver, machette, tesla, ou pistolet, couteau, éclair...) ; false = n'importe quel message inscrit. Un cadeau inscrit toujours.",
+            "promo : la phrase de pub pour le jeu, affichée dans le bandeau pendant les inscriptions (une manche sur deux). Vide = rien.",
+            "commentateur : la voix qui commente le show (manches, résultats, gros cadeaux, fans). \"normal\", \"discret\" (seulement les moments clés) ou \"coupe\". En direct : F11 passe de l'un à l'autre.",
+            "voixCommentateur : une voix française de Windows : \"Julie\", \"Paul\" ou \"Hortense\".",
+            "volumeCommentateur : de 0 à 1 (le son du jeu, F7, le coupe aussi). Chaque phrase est déjà égalisée et mise au même niveau : 0.9 place la voix juste au-dessus des bruitages ; baisse-la si elle couvre ton micro. debitCommentateur : la vitesse, 1 = normal, 1.1 = un peu plus vif (conseillé), 1.2 = rapide.",
             "Fichier illisible = le jeu prend les valeurs par défaut et l'écrit dans la Console. Supprime le fichier pour le recréer.",
         };
 
@@ -75,6 +109,8 @@ namespace Survivor
         }
 
         public bool UseTikFinity => tiktokSource == "tikfinity";
+        /// <summary>A real audience is plugged in (TikTok or Twitch): the fake viewers must not reach the stream by accident.</summary>
+        public bool HasRealPlatform => tiktok || !string.IsNullOrEmpty(twitchChannel);
         /// <summary>The socket the TikTok adapter opens, from <see cref="tiktokSource"/>.</summary>
         public string TikTokUrl => UseTikFinity ? tikfinityUrl : tiktokBridgeUrl;
 
@@ -178,6 +214,23 @@ namespace Survivor
             twitchSubTier1 = Mathf.Max(0, twitchSubTier1);
             twitchSubTier2 = Mathf.Max(0, twitchSubTier2);
             twitchSubTier3 = Mathf.Max(0, twitchSubTier3);
+
+            string mode = (commentateur ?? "").Trim().ToLowerInvariant();
+            if (mode != "normal" && mode != "discret" && mode != "coupe")
+            {
+                Debug.LogWarning($"[SURVIS] commentateur \"{commentateur}\" inconnu (\"normal\", \"discret\" ou \"coupe\") : \"{defaults.commentateur}\" utilisé.");
+                mode = defaults.commentateur;
+            }
+            commentateur = mode;
+            if (string.IsNullOrWhiteSpace(voixCommentateur)) voixCommentateur = defaults.voixCommentateur;
+            voixCommentateur = voixCommentateur.Trim();
+            volumeCommentateur = Mathf.Clamp01(volumeCommentateur);
+            debitCommentateur = Mathf.Clamp(debitCommentateur <= 0f ? defaults.debitCommentateur : debitCommentateur, 0.5f, 3f);
+            if (windowHeight != 0 && (windowHeight < 480 || windowHeight > 4320))
+            {
+                Debug.LogWarning($"[SURVIS] windowHeight {windowHeight} hors limites (0, ou 480 à 4320) : 0 utilisé (taille automatique).");
+                windowHeight = 0;
+            }
         }
 
         static string CheckUrl(string url, string fallback, string field)

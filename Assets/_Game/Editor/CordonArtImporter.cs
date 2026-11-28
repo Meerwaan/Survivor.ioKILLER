@@ -34,12 +34,25 @@ namespace Survivor.EditorTools
             mi.importVisibility = false;
             mi.meshCompression = ModelImporterMeshCompression.Low;
             mi.isReadable = false;
-            mi.importNormals = ModelImporterNormals.Import;
             mi.importTangents = ModelImporterTangents.None;
             mi.optimizeMeshPolygons = true;
             mi.optimizeMeshVertices = true;
 
             bool character = assetPath.Contains("/Characters/");
+            // Characters: normals recomputed with a smoothing angle (beauty pass 2026-11-27). The kit's flat-shaded
+            // low-poly bodies read as a faceted mosaic, worst on big ones (the Patron); smoothing under 65° rounds
+            // limbs, bellies and amber growths and keeps the hard creases (collars, boots, blades).
+            if (character)
+            {
+                mi.importNormals = ModelImporterNormals.Calculate;
+                mi.normalSmoothingSource = ModelImporterNormalSmoothingSource.FromAngle;
+                mi.normalSmoothingAngle = 65f;
+                mi.normalCalculationMode = ModelImporterNormalCalculationMode.AreaAndAngleWeighted;
+            }
+            else
+            {
+                mi.importNormals = ModelImporterNormals.Import;
+            }
             if (character)
             {
                 mi.animationType = ModelImporterAnimationType.Generic;

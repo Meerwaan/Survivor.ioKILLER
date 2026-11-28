@@ -34,14 +34,31 @@ namespace Survivor
             return Mathf.Max(shape, -dots);
         }
 
+        /// <summary>A hand, index finger up, with two tap marks above the fingertip (the old dot + arcs read as "wifi").</summary>
         static float TapShape(Vector2 p)
         {
-            float dot = SdCircle(p, 0f, -0.2f, 0.27f);
-            float r = (p - new Vector2(0f, -0.2f)).magnitude;
-            float upper = -(p.y + 0.05f);
-            float ring1 = Mathf.Max(Mathf.Abs(r - 0.56f) - 0.075f, upper);
-            float ring2 = Mathf.Max(Mathf.Abs(r - 0.86f) - 0.065f, upper);
-            return Mathf.Min(dot, Mathf.Min(ring1, ring2));
+            var tip = new Vector2(-0.14f, 0.42f);
+            float finger = SdSeg(p, new Vector2(-0.14f, -0.25f), tip, 0.13f);
+            float palm = SdBox(p, 0.1f, -0.52f, 0.22f, 0.18f) - 0.13f;
+            float knuckles = Mathf.Min(SdCircle(p, 0.1f, -0.24f, 0.13f), SdCircle(p, 0.32f, -0.28f, 0.12f));
+            float thumb = SdSeg(p, new Vector2(-0.2f, -0.55f), new Vector2(-0.42f, -0.32f), 0.1f);
+            float hand = Mathf.Min(Mathf.Min(finger, palm), Mathf.Min(knuckles, thumb));
+            // tap marks: two short arcs in a cone above the fingertip
+            var d = p - tip;
+            float cone = Mathf.Abs(d.x) - d.y * 0.9f;
+            float r = d.magnitude;
+            float mark1 = Mathf.Max(Mathf.Abs(r - 0.27f) - 0.05f, cone);
+            float mark2 = Mathf.Max(Mathf.Abs(r - 0.45f) - 0.045f, cone);
+            return Mathf.Min(hand, Mathf.Min(mark1, mark2));
+        }
+
+        /// <summary>Distance to a capsule (segment a-b, radius r).</summary>
+        static float SdSeg(Vector2 p, Vector2 a, Vector2 b, float r)
+        {
+            var pa = p - a;
+            var ba = b - a;
+            float h = Mathf.Clamp01(Vector2.Dot(pa, ba) / Vector2.Dot(ba, ba));
+            return (pa - ba * h).magnitude - r;
         }
 
         static float TieShape(Vector2 p) => Mathf.Min(SdPoly(p, TieKnot), SdPoly(p, TieBlade));

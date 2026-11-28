@@ -192,7 +192,7 @@ def cleaver(seed):
             return "steel_bright"
         if (i, k) in rust:
             return "rust"
-        return "steel" if (i + k) % 3 else "metal_worn"
+        return "steel"  # one steel (alternating two made a checkerboard, worst on the giant Patron)
 
     blade = slab(L, Hh, 0.035, 7, 4, origin, hax, -e, tnorm, col, "Hand.R", taper=0.08)
     BLADE_PTS.extend(blade.verts)
@@ -214,7 +214,7 @@ def growths(seed):
     """The mountain on the back (Hump bone) and the shoulder crust (Chest): dark crust split by glowing fissures."""
     parts = []
     base = ("crust_black", "crust_dark")
-    kw = dict(base=base, rim="amber", width=0.07, rim_share=0.7, patch=0.3)
+    kw = dict(base=base, rim="amber", width=0.07, rim_share=0.25, patch=0.3)
     hc = hump_a + V((0, 0.32, 0.12))
     parts.append(S.crust_mass(hc, 0.56, scale=(1.42, 0.82, 0.92), bone="Hump", seed=seed, subdiv=4, jitter=0.05, freq=1.25, **kw))
     parts.append(S.crust_mass(hc + V((0.34, 0.1, 0.34)), 0.36, scale=(1.0, 0.95, 1.1), bone="Hump", seed=seed + 1, subdiv=3, jitter=0.07, freq=1.3, **kw))
@@ -233,7 +233,7 @@ def growths(seed):
     for sd, sx in (("L", 1), ("R", -1)):
         sh = J["shoulder." + sd]
         parts.append(S.crust_mass(sh + V((0.08 * sx, 0.16, 0.2)), 0.36, scale=(1.2, 1.05, 0.8), bone="Chest", seed=seed + 30 + (sx > 0),
-                                  subdiv=3, jitter=0.12, freq=1.3, base=base, rim="amber", width=0.08, rim_share=0.7))
+                                  subdiv=3, jitter=0.12, freq=1.3, base=base, rim="amber", width=0.08, rim_share=0.25))
         parts.append(K.shard(0.3, 0.07, sh + V((0.12 * sx, 0.28, 0.3)), (0.7 * sx, 0.55, 1.0), swatch="amber", bone="Chest", seed=seed + 40 + (sx > 0)))
     # plates along the arms, a growth on the left forearm, the right thigh
     parts += K.plate_cluster((J["elbow.L"] + J["wrist.L"]) / 2 + V((0.1, 0.04, 0)), (1, 0.3, 0.2), 5, 0.12, swatch=["crust", "amber", "crust_dark"], seed=seed + 50)

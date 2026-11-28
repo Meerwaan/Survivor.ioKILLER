@@ -193,6 +193,10 @@ namespace Survivor
         // Multipliers given at spawn: passed on to split children and used to scale death explosions.
         float spawnHealthMult = 1f, spawnDamageMult = 1f, spawnXpMult = 1f;
         float nextAttack, nextShot, flashUntil, punch;
+        /// <summary>Live: earliest time of the next white hit flash (see <see cref="LiveFlashGap"/>).</summary>
+        float nextLiveFlash;
+        /// <summary>Live: seconds between two white hit flashes of one enemy (about 3 a second at most: a pulse, not a strobe).</summary>
+        const float LiveFlashGap = 0.33f;
         Vector3 knockback;
         int index = -1;
 
@@ -296,6 +300,23 @@ namespace Survivor
         }
 
         public void ClearLeash() => leashed = false;
+
+        /// <summary>
+        /// Live mode: the body's material while nothing flashes (the Patron's gold-rimmed look, LiveRound) and the one of
+        /// its wind-ups' first two thirds instead of the elites' amber (<paramref name="windup"/>, null = the amber); null
+        /// look = its own. The last third of a wind-up stays the white flash. Reset on every spawn.
+        /// </summary>
+        public void SetLiveLook(Material look, Material windup = null)
+        {
+            currentMaterial = look ? look : IsElite && eliteMaterial ? eliteMaterial : baseMaterial;
+            liveWindupMaterial = windup;
+            if (bodyRenderer && !glowing && flashUntil <= 0f) bodyRenderer.sharedMaterial = currentMaterial;
+        }
+
+        Material liveWindupMaterial;
+
+        /// <summary>The body's own material (the live mode builds the Patron's look from it).</summary>
+        public Material BodyMaterial => baseMaterial;
 
         /// <summary>Live mode: stands still for <paramref name="seconds"/> (the Patron landing). Reset on every spawn.</summary>
         public void Hold(float seconds) => holdUntil = Mathf.Max(holdUntil, Time.time + seconds);
@@ -406,6 +427,7 @@ namespace Survivor
             nextAttack = 0f;
             nextShot = Time.time + Random.Range(0.5f, data.fireInterval);
             flashUntil = 0f;
+            nextLiveFlash = 0f;
             punch = 0f;
             burnUntil = 0f;
             slowUntil = weakSlowUntil = 0f;
@@ -456,6 +478,7 @@ namespace Survivor
             RefreshTag();
 
             currentMaterial = IsElite && eliteMaterial ? eliteMaterial : baseMaterial;
+            liveWindupMaterial = null;
             if (bodyRenderer) bodyRenderer.sharedMaterial = currentMaterial;
             ApplySize(true);
         }
@@ -731,6 +754,15 @@ namespace Survivor
             if (!bodyRenderer || !flashMaterial) return;
             float k = Mathf.Clamp01((now - glowStart) / Mathf.Max(0.05f, glowUntil - glowStart));
             var pulse = eliteMaterial && currentMaterial != eliteMaterial ? eliteMaterial : flashMaterial;
+            if (liveWindupMaterial) pulse = liveWindupMaterial;
+            if (LiveMode.Active)
+            {
+                // Live (Docs/ModeLive.md 17): no 5-20 Hz blinking on the Patron, it strobed the middle of the screen.
+                // Two steady steps instead: the amber glow while it winds up, the white flash for the last third ("now").
+                // The circle on the ground already tells where and when.
+                bodyRenderer.sharedMaterial = k > 0.67f ? flashMaterial : pulse;
+                return;
+            }
             bool blink = Mathf.Repeat((now - glowStart) * (5f + 15f * k), 1f) < 0.5f;
             bodyRenderer.sharedMaterial = k > 0.67f ? (blink ? flashMaterial : pulse) : (blink ? pulse : currentMaterial);
         }
@@ -847,8 +879,12 @@ namespace Survivor
                     desired = UpdateRanged(now, dt, distance, dir, view, speed, actual, ref face, ref steer);
                     break;
                 case EnemyBehaviour.Boss:
+                {
+                    // The Patron's wind-ups and rings are danger: never cut nor dimmed by the live's FX budget.
+                    using var danger = LiveClarity.Major();
                     desired = UpdateBoss(now, dt, distance, dir, view, ref speed, ref face, ref accel, ref turn, ref steer);
                     break;
+                }
                 case EnemyBehaviour.Kamikaze:
                     if (fusing)
                     {
@@ -1395,7 +1431,8 @@ namespace Survivor
             if (GameHUD.Instance) GameHUD.Instance.ShowBanner($"{who} S'ENRAGE !\n<size=50>Il appelle des Fiévreux</size>", UIKit.Blood, 1.8f);
             SFX.Play(SfxId.BossRoar, 0.9f, 0.85f);
             if (CameraFollow.Instance) CameraFollow.Instance.Shake(0.3f);
-            if (GameFX.Instance) GameFX.Instance.Ring(p, 5f, Amber * 2.5f, 0.6f);
+            using (LiveClarity.Major()) // runs inside a candidate's hit: still the boss's moment, not the shooter's
+                if (GameFX.Instance) GameFX.Instance.Ring(p, 5f, Amber * 2.5f, 0.6f);
             // Live mode: the director is off (its queued escort would never come out of its telegraphs): LiveRound
             // sends the Patron's own guards instead.
             if (LiveMode.Active) return;
@@ -1467,10 +1504,14 @@ namespace Survivor
                 knockback = Vector3.ClampMagnitude(knockback + hitDirection.normalized * knockbackForce * (1f - Data.knockbackResist), MaxKnockback);
 
             bool burn = kind == DamageNumbers.Kind.Burn;
-            if (bodyRenderer && flashMaterial && !burn && HitFlash)
+            // Live (Docs/ModeLive.md 17): two dozen candidates hit every enemy all the time, a white flash per hit made the
+            // whole crowd strobe. There, one flash at most every LiveFlashGap: it reads as "hit", not as blinking.
+            bool flashReady = !LiveMode.Active || Time.time >= nextLiveFlash;
+            if (bodyRenderer && flashMaterial && !burn && HitFlash && flashReady)
             {
                 bodyRenderer.sharedMaterial = flashMaterial;
                 flashUntil = Time.time + 0.07f;
+                if (LiveMode.Active) nextLiveFlash = Time.time + LiveFlashGap;
             }
             punch = Mathf.Max(punch, burn ? 0.4f : 1f);
 
@@ -1523,7 +1564,8 @@ namespace Survivor
 
                 if (IsBoss || IsElite)
                 {
-                    fx.Explosion(pos, size * 3f, Amber * 2f);
+                    using (new LiveClarity.MajorScope(IsBoss)) // the Patron's fall is everyone's moment, full size
+                        fx.Explosion(pos, size * 3f, Amber * 2f);
                     if (CameraFollow.Instance) CameraFollow.Instance.Shake(IsBoss ? 0.7f : 0.3f);
                     GameManager.Instance.HitStop(IsBoss ? 0.25f : 0.06f);
                 }

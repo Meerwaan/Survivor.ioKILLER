@@ -14,6 +14,8 @@ namespace Survivor
         /// </summary>
         public string id;
         public string name;
+        /// <summary>The platform's @handle when it differs from the display name (TikTok uniqueId): "duel @handle" finds them.</summary>
+        public string handle;
         /// <summary>"tiktok", "twitch" or "sim" (the keyboard simulator).</summary>
         public string platform = "sim";
         /// <summary>Name color on screen (picked from the id, so a viewer keeps it).</summary>
@@ -41,6 +43,11 @@ namespace Survivor
         public int likesThisLive;
         /// <summary>The viewer has a candidate (or a spot in the queue): they commented or gave a gift.</summary>
         public bool playing;
+        /// <summary>
+        /// Played at least once in this live. An idle candidate that gave its spot up comes back with any message (the
+        /// weapon rule, <see cref="LiveEvents.JoinByComment"/>, is for the first entry only).
+        /// </summary>
+        public bool joinedOnce;
     }
 
     /// <summary>What a platform knows about a user on one event. Null fields = not sent, keep the old value.</summary>
@@ -50,6 +57,8 @@ namespace Survivor
         /// <summary>The platform's own user id (numeric for TikTok and Twitch). LiveEvents adds the platform prefix.</summary>
         public string userId;
         public string name;
+        /// <summary>The @handle (TikTok uniqueId), null when not sent.</summary>
+        public string handle;
         public bool? fanClub;
         public int? fanClubLevel;
         public bool? subscriber;
@@ -61,6 +70,7 @@ namespace Survivor
             this.platform = platform;
             this.userId = userId;
             this.name = name;
+            handle = null;
             fanClub = subscriber = follower = moderator = null;
             fanClubLevel = null;
         }
@@ -133,6 +143,7 @@ namespace Survivor
             Raided = null;
             ViewerCountChanged = null;
             ConnectionChanged = null;
+            JoinByComment = null;
             viewers.Clear();
             while (posted.TryDequeue(out _)) { }
             ViewerCount = 0;
@@ -165,13 +176,23 @@ namespace Survivor
 
         // ---------- Entry points (main thread) ----------
 
-        /// <summary>A comment. The first comment or gift of a viewer makes them join.</summary>
+        /// <summary>
+        /// Which first comment signs a viewer up (version 8, Docs/ModeLive.md 20): null = any comment; else only the ones
+        /// this returns true for (LiveRound: the message names a weapon). A gift always signs up; a viewer who already
+        /// played in this live comes back with any message.
+        /// </summary>
+        public static Func<LiveViewer, string, bool> JoinByComment;
+
+        /// <summary>
+        /// A comment. The first comment (one that names a weapon when <see cref="JoinByComment"/> asks for it) or the first
+        /// gift of a viewer makes them join. <see cref="Commented"/> fires for every comment, a viewer not playing included.
+        /// </summary>
         public static void Comment(LiveUserInfo user, string text)
         {
             var v = Touch(user);
             if (v == null) return;
             v.lastComment = text ?? "";
-            Play(v);
+            if (!v.playing && (v.joinedOnce || JoinByComment == null || JoinByComment(v, v.lastComment))) Play(v);
             Commented?.Invoke(v, v.lastComment);
         }
 
@@ -253,7 +274,7 @@ namespace Survivor
         static void Play(LiveViewer v)
         {
             if (v.playing) return;
-            v.playing = true;
+            v.playing = v.joinedOnce = true;
             Joined?.Invoke(v);
         }
 
@@ -269,6 +290,7 @@ namespace Survivor
             }
             if (!string.IsNullOrEmpty(user.name)) v.name = user.name;
             else if (string.IsNullOrEmpty(v.name)) v.name = user.userId;
+            if (!string.IsNullOrEmpty(user.handle)) v.handle = user.handle;
             v.lastSeen = Time.unscaledTime;
 
             if (user.follower.HasValue) v.follower = v.follower || user.follower.Value;

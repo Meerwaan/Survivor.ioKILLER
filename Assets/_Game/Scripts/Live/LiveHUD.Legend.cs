@@ -12,30 +12,33 @@ namespace Survivor
     /// during the inscriptions the stakes, the comeback, the tap boost and the crown; during COUPEZ how to join.
     /// Short news borrow it for 2-4 s, one at a time, from a small queue: a gift ("lea_92 · Rose x12 · BOOST"), a follow,
     /// a share, a regular's arrival, the Patron's line when no fight HUD is up. The same gift again counts up in place.
+    /// Version 7: the band still runs edge to edge (a ticker), its content sits on the 48 px grid; every line is one idea,
+    /// short enough to stay big on a phone; it steps aside (and waits) while an alert card is up.
     /// </summary>
     public partial class LiveHUD
     {
         const float StripSlot = 3.2f;
         const int BandQueueMax = 4;
 
-        const string JoinLine = "ÉCRIS DANS LE CHAT POUR JOUER   ·   FAIS TOMBER LE PATRON";
+        /// <summary>Version 8: with the weapon rule on (survis_config.json inscriptionParArme), a viewer signs up by naming a weapon.</summary>
+        static string JoinLine => LiveRound.JoinByWeapon ? "POUR JOUER, ÉCRIS TON ARME" : "ÉCRIS DANS LE CHAT POUR JOUER";
         /// <summary>The likes boost (Candidate.LikeBoost): "the more you tap, the more your candidate shoots".</summary>
-        const string TapLine = "TAPOTE L'ÉCRAN = TON PERSO TIRE PLUS VITE (JUSQU'À x2)";
-        const string AudimatLine = "LES LIKES REMPLISSENT L'AUDIMAT   ·   PLEIN = TOUT LE CHAT SE RELÈVE";
-        const string KillsLine = "PLUS TU TUES, PLUS TON ARME MONTE   ·   LE MEILLEUR PORTE LA COURONNE";
-        // Version 6: the chat makes the win (Docs/ModeLive.md 17).
-        const string ReviveLine = "K.O. ? ÉCRIS DANS LE CHAT   ·   TU TE RELÈVES";
-        const string HealLine = "ÉCRIS PENDANT LE COMBAT   ·   TON PERSO SE SOIGNE";
-        const string StakeLine = "SANS VOS LIKES ET VOS MESSAGES, LE PATRON GAGNE";
+        const string TapLine = "TAPOTE L'ÉCRAN : TON PERSO TIRE x2";
+        const string AudimatLine = "AUDIMAT PLEIN = TOUT LE CHAT SE RELÈVE";
+        const string KillsLine = "LE MEILLEUR TUEUR PORTE LA COURONNE";
+        // Version 6: the chat makes the win (Docs/ModeLive.md 18).
+        const string ReviveLine = "K.O. ? ÉCRIS : TU TE RELÈVES";
+        const string HealLine = "ÉCRIS PENDANT LE COMBAT : TU TE SOIGNES";
+        const string StakeLine = "SANS LIKES NI MESSAGES, LE PATRON GAGNE";
 
         static string weaponLine;
-        /// <summary>"ÉCRIS revolver / pompe / machette / tesla POUR CHANGER D'ARME": the words a viewer can type.</summary>
-        static string WeaponLine => weaponLine ??= "ÉCRIS  " + string.Join(" / ", Candidate.Families) + "  POUR CHANGER D'ARME";
+        /// <summary>"TON ARME : ÉCRIS revolver · pompe · machette · tesla": the words a viewer can type.</summary>
+        static string WeaponLine => weaponLine ??= "TON ARME : ÉCRIS " + string.Join(" · ", Candidate.Families);
 
         RectTransform stripRoot;
         Image stripBg;
         Text stripText;
-        CanvasGroup stripGroup;
+        CanvasGroup stripGroup, stripRootGroup;
         readonly List<string> stripLines = new(16);
         readonly List<Color> stripColors = new(16);
         int stripKey = -1, stripIndex = -1;
@@ -70,29 +73,33 @@ namespace Survivor
         {
             stripRoot = UIKit.Rect("Strip", canvas);
             Box(stripRoot, 0f, HudTop, 1080f, StripHeight);
+            stripRootGroup = stripRoot.gameObject.AddComponent<CanvasGroup>();
+            stripRootGroup.blocksRaycasts = false;
             stripBg = UIKit.Image(stripRoot, StripColor);
             stripBg.raycastTarget = false;
             var rule = Child(stripRoot, "Rule", 0f, StripHeight - 2f, 1080f, 2f);
             UIKit.Image(rule, WithAlpha(BrandGold, 0.5f)).raycastTarget = false;
 
-            var bug = Child(stripRoot, "Bug", 10f, 5f, 176f, StripHeight - 10f);
+            // The channel bug on the grid's left line, the live dot after it, the line in the rest (to the right margin).
+            const float bugWidth = 156f;
+            var bug = Child(stripRoot, "Bug", Margin, 6f, bugWidth, StripHeight - 12f);
             SlantPlate(bug, BrandGold);
-            var logo = Txt(bug, "SURVIS", UIKit.Display, 30, GoldInk, TextAnchor.MiddleCenter, true, false);
+            var logo = Txt(bug, "SURVIS", UIKit.Display, 28, GoldInk, TextAnchor.MiddleCenter, true, false);
             UIKit.Stretch(logo.rectTransform);
             AddShine(bug, 6f, 1.5f, 0.45f);
-            var dot = Child(stripRoot, "Live", 194f, StripHeight * 0.5f - 8f, 16f, 16f);
+            var dot = Child(stripRoot, "Live", Margin + bugWidth + 12f, StripHeight * 0.5f - 7f, 14f, 14f);
             liveDot = UIKit.Image(dot, Danger, UIKit.Circle);
             liveDot.raycastTarget = false;
 
-            stripText = UIKit.Label(stripRoot, "", 40, BrandGold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            stripText = UIKit.Label(stripRoot, "", 34, BrandGold, TextAnchor.MiddleCenter, FontStyle.Bold);
             var r = stripText.rectTransform;
             UIKit.Stretch(r);
-            r.offsetMin = new Vector2(222f, 0f);
-            r.offsetMax = new Vector2(-18f, 0f);
+            r.offsetMin = new Vector2(Margin + bugWidth + 12f + 14f + Space.S, 0f);
+            r.offsetMax = new Vector2(-Margin, 0f);
             stripText.font = UIKit.Heading;
-            stripText.fontSize = 36;
+            stripText.fontSize = 32;
             stripText.supportRichText = false; // viewer names go through it
-            BestFit(stripText, 24, 36);
+            BestFit(stripText, TextSize.Min, 32);
             stripGroup = stripText.gameObject.AddComponent<CanvasGroup>();
         }
 
@@ -152,6 +159,16 @@ namespace Survivor
             bandUntil = Mathf.Max(bandUntil, Time.unscaledTime + 1.5f);
         }
 
+        /// <summary>
+        /// The commentator's call to action (ModeLive.md 21.2), on the ticker while the voice says it: the same idea in the
+        /// ticker's words ("PLUS QUE 3 PLACES · ÉCRIS TON ARME"), first in the queue, one at a time (a new one replaces it).
+        /// </summary>
+        void OnVoicePrompt(string text)
+        {
+            if (string.IsNullOrEmpty(text) || !stripText) return;
+            BandLine(text, UIKit.Gold, 4f, "voice|cta", null, false, true);
+        }
+
         /// <summary>A gift line replaces the like / follow line the gifts system raised for the same viewer this frame.</summary>
         void DropSameFrameAlerts(LiveViewer viewer)
         {
@@ -183,6 +200,19 @@ namespace Survivor
                 dc.a = Mathf.Repeat(now, 1.2f) < 0.85f ? 1f : 0.2f;
                 liveDot.color = dc;
             }
+            // An alert card is up over the strip's place: the strip fades out and its clock stops (nothing is shown to
+            // nobody: the line on air and the rotation pick up where they were once the alert has gone).
+            bool alert = bigRoot && bigRoot.gameObject.activeSelf;
+            float dt = Time.unscaledDeltaTime;
+            stripRootGroup.alpha = Mathf.MoveTowards(stripRootGroup.alpha, alert ? 0f : 1f, dt * 8f);
+            if (alert || stripRootGroup.alpha < 0.99f)
+            {
+                bandStart += dt;
+                bandUntil += dt;
+                stripSlotStart += dt;
+                stripSlotEnd += dt;
+                if (alert) return;
+            }
             if (bandNow != null && now >= bandUntil)
             {
                 bandPool.Push(bandNow);
@@ -205,8 +235,8 @@ namespace Survivor
                 if (bandDirty)
                 {
                     bandDirty = false;
-                    stripText.text = bandNow.text;
                     stripText.fontStyle = bandNow.italic ? FontStyle.Italic : FontStyle.Normal;
+                    stripText.text = FitStripLine(bandNow.text);
                     stripText.color = bandNow.italic ? bandNow.color : UIKit.Ink;
                     stripBg.color = bandNow.italic ? StripColor : Darken(bandNow.color, 0.42f, 0.94f);
                 }
@@ -216,11 +246,13 @@ namespace Survivor
 
             int mode = round.Phase == LivePhase.Inscriptions ? 0 : round.Fighting ? 1 : 2;
             bool gifts = LiveGifts.Instance;
-            int key = mode * 1000 + LiveGifts.Tiers.Count * 2 + (gifts ? 1 : 0);
+            // While the INSCRITS list takes the whole width, the gift tiers (off the menu then) turn here.
+            bool wide = mode == 0 && MenuWide;
+            int key = mode * 1000 + (wide ? 500 : 0) + LiveGifts.Tiers.Count * 2 + (gifts ? 1 : 0);
             if (key != stripKey)
             {
                 stripKey = key;
-                BuildStripLines(mode, gifts);
+                BuildStripLines(mode, gifts, wide);
                 stripIndex = -1;
                 stripSlotEnd = 0f;
             }
@@ -230,7 +262,7 @@ namespace Survivor
                 stripIndex = (stripIndex + 1) % stripLines.Count;
                 stripSlotStart = now;
                 stripSlotEnd = now + StripSlot;
-                if (!ReferenceEquals(stripText.text, stripLines[stripIndex])) stripText.text = stripLines[stripIndex];
+                stripText.text = FitStripLine(stripLines[stripIndex]);
                 stripText.color = stripColors[stripIndex];
             }
             // A short dip between two lines, so the change is seen as a change.
@@ -238,10 +270,11 @@ namespace Survivor
         }
 
         /// <summary>
-        /// Inscriptions: the tap boost and the crown (the menu shows the rest). COUPEZ: how to join.
+        /// Inscriptions: the stakes, the tap boost and the crown (the menu shows the rest), plus the gift tiers while the
+        /// list hides the menu's info card. COUPEZ: how to join.
         /// Fight: one tier per slot, the join line every fourth slot, the weapon, the tap boost and the audimat between.
         /// </summary>
-        void BuildStripLines(int mode, bool gifts)
+        void BuildStripLines(int mode, bool gifts, bool wide = false)
         {
             stripLines.Clear();
             stripColors.Clear();
@@ -258,6 +291,13 @@ namespace Survivor
                 if (top != null) AddStrip(top, UIKit.Gold);
                 AddStrip(TapLine, LikeColor);
                 AddStrip(KillsLine, UIKit.Gold);
+                if (wide)
+                {
+                    var all = LiveGifts.Tiers;
+                    for (int i = 0; i < all.Count; i++)
+                        if (all[i] != null) AddStrip(TierLine(all[i]), TierColor(i));
+                    AddStrip(WeaponLine, WeaponColor);
+                }
                 return;
             }
             AddStrip(JoinLine, UIKit.Gold);
@@ -285,6 +325,56 @@ namespace Survivor
             if (tiers.Count < 1) AddRotating(TapLine, LikeColor, ref since);
             if (tiers.Count < 2) AddRotating(WeaponLine, WeaponColor, ref since);
             if (tiers.Count < 4 && gifts) AddRotating(AudimatLine, LikeColor, ref since);
+        }
+
+        TextGenerator stripMeasure;
+        readonly Dictionary<string, string> stripFitted = new();
+
+        /// <summary>
+        /// The strip is ONE line (786 wide, 48 tall, best fit 32 down to 24): a line too long even at 24 would wrap and
+        /// lose its end (a word cut in half, or the name gone). Such a line loses its last " · " parts until it fits at 24,
+        /// else it is cut at a word with "…". Never a word cut. Remembered per text (the rotation repeats its lines).
+        /// </summary>
+        string FitStripLine(string text)
+        {
+            if (string.IsNullOrEmpty(text) || !stripText) return text;
+            bool italic = stripText.fontStyle == FontStyle.Italic;
+            string key = italic ? "/" + text : text;
+            if (stripFitted.TryGetValue(key, out string fitted)) return fitted;
+            if (stripFitted.Count > 256) stripFitted.Clear();
+            float room = stripText.rectTransform.rect.width;
+            fitted = text;
+            if (room > 1f && StripWidth(text) > room)
+            {
+                // Drop the last parts first ("lea · Rose x12 · BOOST : ton arme +1" -> "lea · Rose x12").
+                string s = text;
+                int cut;
+                while (StripWidth(s) > room && (cut = s.LastIndexOf('·')) > 0)
+                    s = s.Substring(0, cut).TrimEnd(' ', '·');
+                // One part still too long: whole words only, and an ellipsis.
+                if (StripWidth(s) > room)
+                {
+                    while (StripWidth(s + "…") > room && (cut = s.LastIndexOf(' ')) > 0)
+                        s = s.Substring(0, cut).TrimEnd(' ', '·', ',', ':');
+                    s += "…";
+                }
+                fitted = s;
+            }
+            stripFitted[key] = fitted;
+            return fitted;
+        }
+
+        /// <summary>The width of a line on the strip at its smallest size (TextSize.Min), on one line.</summary>
+        float StripWidth(string s)
+        {
+            stripMeasure ??= new TextGenerator(128);
+            var settings = stripText.GetGenerationSettings(Vector2.zero);
+            settings.fontSize = TextSize.Min;
+            settings.resizeTextForBestFit = false;
+            settings.horizontalOverflow = HorizontalWrapMode.Overflow;
+            settings.verticalOverflow = VerticalWrapMode.Overflow;
+            settings.scaleFactor = 1f;
+            return stripMeasure.GetPreferredWidth(s, settings);
         }
 
         void AddRotating(string line, Color color, ref int since)
@@ -329,7 +419,7 @@ namespace Survivor
             }
             if (!a) return null;
             sb.Clear();
-            sb.Append("TOP DU LIVE :   ");
+            sb.Append("TOP DU LIVE :  ");
             AppendTop(a, false);
             if (b) AppendTop(b, true);
             if (c) AppendTop(c, true);
@@ -338,15 +428,15 @@ namespace Survivor
 
         void AppendTop(Candidate x, bool separator)
         {
-            if (separator) sb.Append("   ·   ");
-            sb.Append(Short(SafeName(x.Viewer), 12)).Append(' ').Append(x.LiveKills);
+            if (separator) sb.Append("  ·  ");
+            sb.Append(Short(SafeName(x.Viewer), 11)).Append(' ').Append(x.LiveKills);
         }
 
         /// <summary>"100+ PIÈCES · FRAPPE ORBITALE · laser + rage pour tous".</summary>
         static string TierLine(LiveGifts.Tier t)
         {
-            string head = t.minCoins + "+ PIÈCES   ·   " + (t.title ?? "");
-            return string.IsNullOrEmpty(t.legend) ? head : head + "   ·   " + t.legend;
+            string head = t.minCoins + "+ PIÈCES  ·  " + (t.title ?? "");
+            return string.IsNullOrEmpty(t.legend) ? head : head + "  ·  " + t.legend;
         }
 
         /// <summary>Fallbacks when a tier has no color yet (the gifts system sets them).</summary>

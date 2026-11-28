@@ -1,0 +1,96 @@
+{
+    "_aide": "Textes des clips promo (Docs/Promo.md). MAJUSCULES courtes à l'écran : 28 caractères par ligne au plus. Supprime le fichier pour revenir aux textes de départ.",
+    "compte": "@mwn.exe",
+    "rendezVous": "LIVE CE SOIR 21H",
+    "slogan": "ÉCRIS TON ARME, BATS LE PATRON",
+    "tagDemo": true,
+    "texteDemo": "DÉMO · CHAT SIMULÉ",
+    "toi": "ton_pseudo",
+    "pseudos": [
+        "kevin.la.pompe",
+        "zoe_tesla",
+        "mamie_machette",
+        "le_sniper_du_93",
+        "lulu.revolver",
+        "nono_rpg",
+        "clara.zap",
+        "tonton_bazooka",
+        "jade_lame",
+        "momo_ak",
+        "sam.eclair",
+        "ines_pompe",
+        "theo_cowboy",
+        "lina_ko"
+    ],
+    "cris": [
+        "allez !!",
+        "on le démonte",
+        "il a peur",
+        "go go go",
+        "encore !",
+        "il tombe",
+        "TAPEZ",
+        "ptdrr",
+        "le patron pleure",
+        "on lâche rien",
+        "je reviens",
+        "trop fort",
+        "à l'attaque"
+    ],
+    "clips": [
+        {
+            "id": "1_ecris_ton_arme",
+            "accroche": "TON PSEUDO DANS LE JEU ?",
+            "etapes": [
+                "ÉCRIS UNE ARME DANS LE CHAT",
+                "TON PERSO ENTRE DANS L'ARÈNE",
+                "TOUT LE CHAT REJOINT LA PARTIE",
+                "ENSEMBLE CONTRE LE PATRON"
+            ],
+            "fin": "",
+            "legende": "Tu écris « pompe » dans le chat… et ton perso entre dans l'arène avec TON pseudo 😳 Le jeu se joue en LIVE, tout le chat contre le Patron. #jeuvideo #tiktoklive #gaming #jeuinteractif #survis"
+        },
+        {
+            "id": "2_tape_l_ecran",
+            "accroche": "TU TAPES L'ÉCRAN…",
+            "etapes": [
+                "…TON PERSO TIRE PLUS VITE",
+                "PLUS TU TAPES, PLUS IL FAIT MAL"
+            ],
+            "fin": "",
+            "legende": "Chaque like que tu tapes pendant le live, ton perso tire plus vite 🔥 Viens tester ce soir. #jeuvideo #tiktoklive #gaming #survis"
+        },
+        {
+            "id": "3_quelle_arme",
+            "accroche": "REVOLVER, POMPE, MACHETTE OU TESLA ?",
+            "etapes": [
+                "CHAQUE MANCHE, UNE ARME GAGNE",
+                "ET TOI, TU PRENDS QUOI ?"
+            ],
+            "fin": "TON ARME EN COMMENTAIRE",
+            "legende": "Revolver, pompe, machette ou tesla : c'est quoi ton arme ? 👇 Réponds en commentaire, et viens la jouer en live. #jeuvideo #tiktoklive #gaming #survis"
+        },
+        {
+            "id": "4_contre_le_patron",
+            "accroche": "TOUT LE CHAT CONTRE UN MILLIARDAIRE",
+            "etapes": [
+                "ÉCRIS ET TAPE POUR LE FAIRE TOMBER",
+                "LE CHAT A GAGNÉ !",
+                "LE PATRON A GAGNÉ…"
+            ],
+            "fin": "",
+            "legende": "Un milliardaire contre tout le chat. Qui gagne ? 👀 Chaque soir en live, c'est vous qui décidez. #jeuvideo #tiktoklive #gaming #jeuinteractif #survis"
+        },
+        {
+            "id": "5_le_patron_gagne",
+            "accroche": "ET SI PERSONNE NE FAISAIT RIEN ?",
+            "etapes": [
+                "PERSONNE N'ÉCRIT. PERSONNE NE TAPE.",
+                "LE PATRON GAGNE.",
+                "ILS ONT EU DE LA CHANCE…"
+            ],
+            "fin": "VIENS L'EN EMPÊCHER",
+            "legende": "Quand le chat ne fait rien, le Patron gagne 😤 Ce soir on a besoin de toi. #jeuvideo #tiktoklive #gaming #survis"
+        }
+    ]
+}

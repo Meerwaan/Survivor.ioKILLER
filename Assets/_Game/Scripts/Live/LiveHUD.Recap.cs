@@ -5,35 +5,42 @@ using UnityEngine.UI;
 namespace Survivor
 {
     /// <summary>
-    /// COUPEZ (Docs/ModeLive.md 14.4, 16): a results menu, "bien écrit, qu'on puisse lire", in two pages over the 10 s.
-    ///   334-438   header: "COUPEZ !" tag, the result big ("LE CHAT GAGNE !"), the score and the next Patron's level,
-    ///             the ring "SUITE".
-    ///   446-486   a segmented control, PODIUM | CLASSEMENT: the page shown is lit, so viewers know a second page comes.
-    ///   page 1    (from 0.5 s) the podium, popping 3rd, 2nd, 1st: medal, name big in its color, kills huge, weapon and
-    ///             level; the two free awards (DERNIER DEBOUT, MEILLEUR NOUVEAU) so anyone can be named; NOUVEAU RECORD.
-    ///   page 2    (from 5.2 s) the stats table, places 1-7: rank, name (crown = MVP, gold rings = under contract),
-    ///             kills, damage to the Patron, weapon level in its tier color, standing or K.O.; then the sponsors and,
-    ///             for the best-placed viewer without a contract, what they would have kept (14.6).
+    /// COUPEZ (Docs/ModeLive.md 14.4, 16): a results menu, "bien écrit, qu'on puisse lire", in up to three pages. LiveHUD.Fans
+    /// stretches LiveRound's COUPEZ to 15 s for the third page; the pages share the time evenly (about 4.6 s each; with a
+    /// 10 s COUPEZ the third page is left out). Every card sits on the grid (48 side margins, LiveHUD.Style).
+    ///   header    LiveHUD.Menu's card: "COUPEZ !" tag, the result big ("LE CHAT GAGNE !"), the score and the next
+    ///             Patron's level, the ring "SUITE". Everything below starts under it, wherever it ends.
+    ///   tabs      a segmented control, PODIUM | CLASSEMENT | LE LIVE: the page shown is lit, so viewers know more comes.
+    ///   page 1    the podium, popping 3rd, 2nd, 1st: medal, name big in its color, kills huge, weapon and level; the two
+    ///             free awards (DERNIER DEBOUT, MEILLEUR NOUVEAU) so anyone can be named; NOUVEAU RECORD.
+    ///   page 2    the round's table, places 1-6: rank, name (crown = MVP, gold rings = under contract), kills, damage to
+    ///             the Patron, weapon level in its tier color, standing or K.O.; then the sponsors and, for the best-placed
+    ///             viewer without a contract, what they would have kept (14.6).
+    ///   page 3    LE LIVE (LiveHUD.Fans): the CLASSEMENT GÉNÉRAL of the live and one more board that turns every round
+    ///             (TOP ABONNÉS, TOP DONATEURS, TOP NON-ABONNÉS), three profile cards each.
     /// Everything ends above y 1000 (TikTok's gift combos). The clock is the round's own: a pause holds the pages.
     /// Built once per round from <see cref="LiveRound.Recap"/> (or from the candidates when the recap is empty).
     /// </summary>
     public partial class LiveHUD
     {
-        const float TabsTop = 446f, TabsHeight = 40f, RecapPageTop = 496f;
-        /// <summary>Seconds into COUPEZ: the first page comes in, then the second one.</summary>
-        const float RecapIntro = 0.5f, Page2At = 5.2f;
-        const float PodiumWidth = 340f, PodiumHeight = 240f, PodiumDrop = 30f;
-        const float AwardsTop = 776f, AwardHeight = 104f, RecordHeight = 56f;
-        const float TableHeader = 36f, TableRow = 44f;
-        const int TableRows = 7;
+        const float TabWidth = 236f, TabsHeight = 44f;
+        /// <summary>Seconds into COUPEZ when the first page comes in; the last half second is its fade-out.</summary>
+        const float RecapIntro = 0.5f, RecapOutro = 0.6f;
+        const float PodiumHeight = 240f, PodiumDrop = 30f, AwardHeight = 100f, RecordHeight = 56f;
+        const float TableHeader = 40f, SponsorsHeight = 56f, ContractHeight = 76f;
+        const int TableRows = 6;
+        const int PodiumPage = 0, TablePage = 1, LivePage = 2;
+
+        static float PodiumWidth => (ContentWidth - 2f * CardGap) / 3f;
+        static float AwardWidth => (ContentWidth - CardGap) * 0.5f;
 
         /// <summary>Podium slots: 1st in the middle and higher, 2nd on the left, 3rd on the right.</summary>
-        static readonly float[] PodiumLeft = { 370f, 16f, 724f };
+        static float PodiumLeft(int i) => Margin + (i == 0 ? 1 : i == 1 ? 0 : 2) * (PodiumWidth + CardGap);
         /// <summary>When each place pops in, after the page: 3rd, then 2nd, then 1st.</summary>
         static readonly float[] PodiumDelay = { 0.9f, 0.55f, 0.2f };
-        /// <summary>Table columns (left edge, width), from the table's left side: #, JOUEUR, TUÉS, DÉGÂTS, ARME, FIN.</summary>
-        static readonly float[] ColLeft = { 0f, 64f, 468f, 598f, 778f, 928f };
-        static readonly float[] ColWidth = { 64f, 404f, 130f, 180f, 150f, 120f };
+        /// <summary>Table columns (left edge, width) across the 984 of the grid: #, JOUEUR, TUÉS, DÉGÂTS, ARME, FIN.</summary>
+        static readonly float[] ColLeft = { 0f, 60f, 404f, 534f, 714f, 864f };
+        static readonly float[] ColWidth = { 60f, 344f, 130f, 180f, 150f, 120f };
 
         class PodiumSlot
         {
@@ -68,15 +75,18 @@ namespace Survivor
         RectTransform recapRoot, page1, page2, recordRoot, sponsorsRoot, contractRoot, tabsRoot;
         CanvasGroup recapGroup, page1Group, page2Group, recordGroup, sponsorsGroup, contractGroup;
         HeaderCard recapHeader;
-        Image tab1, tab2;
-        Text tab1Text, tab2Text, recordText, sponsorsText, contractText, contractHint, noKills;
+        readonly Image[] tabs = new Image[3];
+        readonly Text[] tabTexts = new Text[3];
+        Text recordText, sponsorsText, contractText, contractHint, noKills;
         readonly PodiumSlot[] podium = new PodiumSlot[3];
         readonly AwardCard[] awards = new AwardCard[2];
         readonly TableLine[] table = new TableLine[TableRows];
         readonly List<RecapRow> recapRows = new(TableRows + 1);
-        int awardCount, shownPage = -1;
-        bool recapActive, recapDirty, recapTitleSet, hasPage2, hasRecord, hasSponsors, hasContract;
-        float recapStart = -100f;
+        /// <summary>The pages of this COUPEZ, in order (page ids), and how many.</summary>
+        readonly int[] recapPages = new int[3];
+        int recapPageCount = 1, awardCount, shownPage = -1;
+        bool recapActive, recapDirty, recapTitleSet, hasPage2, hasPage3, hasRecord, hasSponsors, hasContract;
+        float recapStart = -100f, tabsTop = 448f, recapPageTop = 502f, awardsTop = 786f, tableRow = 48f;
 
         // ---------- Build ----------
 
@@ -88,23 +98,32 @@ namespace Survivor
             recapGroup.blocksRaycasts = false;
             recapHeader = MakeHeader(recapRoot, "SUITE", "COUPEZ !");
 
-            // The segmented control: which page is up.
-            const float tabWidth = 236f;
-            tabsRoot = UIKit.Rect("Tabs", recapRoot);
-            Box(tabsRoot, 540f - tabWidth - 6f, TabsTop, tabWidth * 2f + 12f, TabsHeight);
-            Solid(tabsRoot, new Color(0.02f, 0.03f, 0.045f, 0.92f), 20f);
-            tab1 = MakeTab("PODIUM", 6f, tabWidth, out tab1Text);
-            tab2 = MakeTab("CLASSEMENT", 6f + tabWidth, tabWidth, out tab2Text);
+            // The pages start under the header card, wherever its builder puts it (centered pivot or not).
+            var hr = recapHeader.root;
+            float headerBottom = -hr.anchoredPosition.y + hr.sizeDelta.y * hr.pivot.y;
+            if (headerBottom < 400f || headerBottom > 540f) headerBottom = 438f;
+            tabsTop = headerBottom + Space.XS + 2f;
+            recapPageTop = tabsTop + TabsHeight + Space.XS + 2f;
+            float room = LeftSafeBottom - recapPageTop;
 
+            // The segmented control: which page is up (the tabs of the pages that exist are laid out per round).
+            tabsRoot = UIKit.Rect("Tabs", recapRoot);
+            Box(tabsRoot, 540f - TabWidth * 1.5f - 6f, tabsTop, TabWidth * 3f + 12f, TabsHeight);
+            Solid(tabsRoot, new Color(0.02f, 0.03f, 0.045f, 0.92f), 22f);
+            string[] labels = { "PODIUM", "CLASSEMENT", "LE LIVE" };
+            for (int i = 0; i < 3; i++) tabs[i] = MakeTab(labels[i], 6f + i * TabWidth, TabWidth, out tabTexts[i]);
+
+            // Page 1: the podium, the awards, the record.
             page1 = UIKit.Rect("Page Podium", recapRoot);
             UIKit.Stretch(page1);
             page1Group = page1.gameObject.AddComponent<CanvasGroup>();
+            awardsTop = recapPageTop + PodiumHeight + PodiumDrop + Space.S;
             for (int i = 0; i < 3; i++) podium[i] = MakePodium(i);
             for (int i = 0; i < 2; i++) awards[i] = MakeAward(i);
             noKills = Txt(page1, "AUCUN TUÉ CETTE MANCHE", UIKit.Display, 46, Caption, TextAnchor.MiddleCenter, true, true);
-            Box(noKills.rectTransform, 16f, RecapPageTop + 70f, 1048f, 80f);
+            Box(noKills.rectTransform, Margin, recapPageTop + 70f, ContentWidth, 80f);
             recordRoot = UIKit.Rect("Record", page1);
-            Box(recordRoot, 16f, AwardsTop + AwardHeight + 10f, 1048f, RecordHeight);
+            Box(recordRoot, Margin, awardsTop + AwardHeight + Space.S, ContentWidth, RecordHeight);
             Solid(recordRoot, BrandGold, 12f);
             var recordShade = UIKit.Rect("Shade", recordRoot);
             UIKit.Stretch(recordShade);
@@ -112,34 +131,41 @@ namespace Survivor
             recordGroup = recordRoot.gameObject.AddComponent<CanvasGroup>();
             recordText = Txt(recordRoot, "", UIKit.Display, 40, GoldInk, TextAnchor.MiddleCenter, true, false);
             UIKit.Stretch(recordText.rectTransform);
-            BestFit(recordText, 24, 40);
+            BestFit(recordText, 28, 40);
             AddShine(recordRoot, 2.6f, 0.3f, 0.6f);
 
+            // Page 2: the table, the sponsors, the contract nudge, sharing the room left above y 1000.
             page2 = UIKit.Rect("Page Classement", recapRoot);
             UIKit.Stretch(page2);
             page2Group = page2.gameObject.AddComponent<CanvasGroup>();
+            float tableRoom = room - TableHeader - SponsorsHeight - ContractHeight - 3f * Space.S;
+            tableRow = Mathf.Clamp(Mathf.Floor(tableRoom / TableRows), 42f, 50f);
             BuildTable();
-            float under = RecapPageTop + TableHeader + TableRows * TableRow + 10f;
+            float under = recapPageTop + TableHeader + TableRows * tableRow + Space.S;
             sponsorsRoot = UIKit.Rect("Sponsors", page2);
-            Box(sponsorsRoot, 16f, under, 1048f, 52f);
+            Box(sponsorsRoot, Margin, under, ContentWidth, SponsorsHeight);
             Glass(sponsorsRoot, NightSolid, BrandGold, Accent.Left, 12f, 6f);
             sponsorsGroup = sponsorsRoot.gameObject.AddComponent<CanvasGroup>();
-            var sponsorTag = Tag(sponsorsRoot, "MERCI AUX SPONSORS", BrandGold, GoldInk, 18f, 10f, 32f, 20);
+            var sponsorTag = Tag(sponsorsRoot, "MERCI AUX SPONSORS", BrandGold, GoldInk, CardPad, 11f, SponsorsHeight - 22f, TextSize.Min);
             float sponsorTagW = ((RectTransform)sponsorTag.transform.parent).sizeDelta.x;
-            sponsorsText = TxtAt(sponsorsRoot, "", UIKit.Heading, 32, UIKit.Ink, TextAnchor.MiddleCenter, sponsorTagW + 26f, 0f,
-                1048f - sponsorTagW - 40f, 52f);
-            BestFit(sponsorsText, 20, 32);
+            sponsorsText = TxtAt(sponsorsRoot, "", UIKit.Heading, 34, UIKit.Ink, TextAnchor.MiddleCenter, CardPad + sponsorTagW + Space.S, 0f,
+                ContentWidth - sponsorTagW - CardPad * 2f - Space.S, SponsorsHeight);
+            BestFit(sponsorsText, TextSize.Min, 34);
             contractRoot = UIKit.Rect("Contract", page2);
-            Box(contractRoot, 16f, under + 60f, 1048f, 68f);
+            Box(contractRoot, Margin, under + SponsorsHeight + Space.S, ContentWidth, ContractHeight);
             Glass(contractRoot, NightSolid, RegenCyan, Accent.Left, 12f, 6f);
             contractGroup = contractRoot.gameObject.AddComponent<CanvasGroup>();
-            Icon(contractRoot, ContractIcon, RegenCyan, UIKit.Left, new Vector2(22f, 0f), 40f);
-            contractText = TxtAt(contractRoot, "", UIKit.Heading, 32, RegenCyan, TextAnchor.MiddleLeft, 76f, 4f, 950f, 36f);
-            BestFit(contractText, 20, 32);
+            Icon(contractRoot, ContractIcon, RegenCyan, UIKit.Left, new Vector2(CardPad, 0f), 40f);
+            contractText = TxtAt(contractRoot, "", UIKit.Heading, 32, RegenCyan, TextAnchor.MiddleLeft, CardPad + 56f, 6f, ContentWidth - CardPad * 2f - 56f, 36f);
+            BestFit(contractText, TextSize.Min, 32);
             contractText.supportRichText = false;
-            contractHint = TxtAt(contractRoot, "Rejoins le fan club : ton perso et ses niveaux t'attendent au prochain live", UIKit.BodyBold, 24,
-                Caption, TextAnchor.MiddleLeft, 77f, 38f, 950f, 26f, false, false);
-            BestFit(contractHint, 16, 24);
+            contractHint = TxtAt(contractRoot, "Rejoins le fan club : ton perso et ses niveaux t'attendent au prochain live", UIKit.BodyBold, TextSize.Min,
+                Caption, TextAnchor.MiddleLeft, CardPad + 57f, 42f, ContentWidth - CardPad * 2f - 57f, 28f, false, false);
+            BestFit(contractHint, 20, TextSize.Min);
+
+            // Page 3: the live's boards (LiveHUD.Fans), and the live's events it keeps count of.
+            BuildFanPage();
+            BuildFans();
 
             recapRoot.gameObject.SetActive(false);
         }
@@ -147,29 +173,30 @@ namespace Survivor
         Image MakeTab(string label, float left, float width, out Text text)
         {
             var r = Child(tabsRoot, "Tab " + label, left, 4f, width, TabsHeight - 8f);
-            var img = Solid(r, BrandGold, 16f);
-            text = Txt(r, label, UIKit.Display, 24, Caption, TextAnchor.MiddleCenter, true, false);
+            var img = Solid(r, BrandGold, 18f);
+            text = Txt(r, label, UIKit.Display, TextSize.Label, Caption, TextAnchor.MiddleCenter, true, false);
             UIKit.Stretch(text.rectTransform);
             return img;
         }
 
         PodiumSlot MakePodium(int i)
         {
+            float w = PodiumWidth;
             var s = new PodiumSlot { root = UIKit.Rect("Place " + (i + 1), page1) };
             // Centered pivot: the place pops (scales) from its middle.
             s.root.anchorMin = s.root.anchorMax = UIKit.Top;
             s.root.pivot = UIKit.Center;
-            s.root.sizeDelta = new Vector2(PodiumWidth, PodiumHeight);
+            s.root.sizeDelta = new Vector2(w, PodiumHeight);
             float drop = i == 0 ? 0f : PodiumDrop;
-            s.root.anchoredPosition = new Vector2(PodiumLeft[i] + PodiumWidth * 0.5f - 540f, -(RecapPageTop + drop + PodiumHeight * 0.5f));
+            s.root.anchoredPosition = new Vector2(PodiumLeft(i) + w * 0.5f - 540f, -(recapPageTop + drop + PodiumHeight * 0.5f));
             s.group = s.root.gameObject.AddComponent<CanvasGroup>();
-            Glass(s.root, i == 0 ? Raised : NightSolid, PlaceColors[i], Accent.Top, 14f, 6f);
+            var plate = Card(s.root, i == 0 ? Raised : NightSolid, PlaceColors[i], Accent.Top, CardRadius, 6f);
             // The podium's color rises from the bottom of each card: gold, silver, bronze.
-            var wash = UIKit.Rect("Wash", s.root);
+            var wash = UIKit.Rect("Wash", plate);
             UIKit.Stretch(wash, 2f);
             UIKit.Image(wash, WithAlpha(PlaceColors[i], i == 0 ? 0.2f : 0.12f), UIKit.FadeUpSprite).raycastTarget = false;
 
-            var medal = Child(s.root, "Medal", PodiumWidth * 0.5f - 29f, 14f, 58f, 58f);
+            var medal = Child(s.root, "Medal", w * 0.5f - 29f, 16f, 58f, 58f);
             UIKit.Image(medal, PlaceColors[i], UIKit.Circle).raycastTarget = false;
             if (i == 0) Icon(medal, CrownIcon, GoldInk, UIKit.Center, new Vector2(0f, 2f), 38f);
             else
@@ -178,13 +205,13 @@ namespace Survivor
                 UIKit.Stretch(place.rectTransform);
             }
 
-            s.name = TxtAt(s.root, "", UIKit.Display, 42, UIKit.Ink, TextAnchor.MiddleCenter, 10f, 76f, PodiumWidth - 20f, 52f, true);
+            s.name = TxtAt(s.root, "", UIKit.Display, 42, UIKit.Ink, TextAnchor.MiddleCenter, CardPad * 0.5f, 78f, w - CardPad, 52f, true);
             s.name.supportRichText = false;
-            BestFit(s.name, 26, 42);
-            s.kills = TxtAt(s.root, "", UIKit.Display, 72, UIKit.Ink, TextAnchor.MiddleCenter, 0f, 126f, PodiumWidth, 72f);
-            s.weapon = TxtAt(s.root, "", UIKit.Heading, 28, Caption, TextAnchor.MiddleCenter, 10f, 198f, PodiumWidth - 20f, 34f, false, false);
-            BestFit(s.weapon, 18, 28);
-            if (i == 0) AddShine(s.root, 3.6f, 1.1f, 0.18f);
+            BestFit(s.name, 28, 42);
+            s.kills = TxtAt(s.root, "", UIKit.Display, 72, UIKit.Ink, TextAnchor.MiddleCenter, 0f, 128f, w, 72f);
+            s.weapon = TxtAt(s.root, "", UIKit.Heading, 28, Caption, TextAnchor.MiddleCenter, CardPad * 0.5f, 198f, w - CardPad, 34f, false, false);
+            BestFit(s.weapon, TextSize.Min, 28);
+            if (i == 0) AddShine(plate, 3.6f, 1.1f, 0.18f);
             s.root.gameObject.SetActive(false);
             return s;
         }
@@ -192,13 +219,13 @@ namespace Survivor
         AwardCard MakeAward(int i)
         {
             var a = new AwardCard { root = UIKit.Rect("Award " + (i + 1), page1) };
-            Box(a.root, 16f, AwardsTop, 516f, AwardHeight);
-            Glass(a.root, NightSolid, BrandGold, Accent.Left, 12f, 6f);
+            Box(a.root, Margin, awardsTop, AwardWidth, AwardHeight);
+            Card(a.root, NightSolid, BrandGold, Accent.Left, 12f, 6f);
             a.group = a.root.gameObject.AddComponent<CanvasGroup>();
-            a.title = Tag(a.root, "PRIX", BrandGold, GoldInk, 20f, 10f, 30f, 20);
-            a.name = TxtAt(a.root, "", UIKit.Display, 44, UIKit.Ink, TextAnchor.MiddleLeft, 24f, 44f, 470f, 54f, true);
+            a.title = Tag(a.root, "PRIX", BrandGold, GoldInk, CardPad, 12f, 32f, TextSize.Min);
+            a.name = TxtAt(a.root, "", UIKit.Display, 44, UIKit.Ink, TextAnchor.MiddleLeft, CardPad, 46f, AwardWidth - CardPad * 2f, 50f, true);
             a.name.supportRichText = false;
-            BestFit(a.name, 26, 44);
+            BestFit(a.name, 28, 44);
             a.root.gameObject.SetActive(false);
             return a;
         }
@@ -206,50 +233,51 @@ namespace Survivor
         void BuildTable()
         {
             var header = UIKit.Rect("Table Header", page2);
-            Box(header, 16f, RecapPageTop, 1048f, TableHeader);
+            Box(header, Margin, recapPageTop, ContentWidth, TableHeader);
             Solid(header, NightSolid, 8f);
             string[] titles = { "#", "JOUEUR", "TUÉS", "DÉGÂTS PATRON", "ARME", "FIN" };
             for (int c = 0; c < titles.Length; c++)
             {
-                var t = TxtAt(header, titles[c], UIKit.Display, 24, new Color(0.74f, 0.79f, 0.85f), c == 1 ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter,
+                var t = TxtAt(header, titles[c], UIKit.Display, TextSize.Min, new Color(0.74f, 0.79f, 0.85f), c == 1 ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter,
                     ColLeft[c] + (c == 1 ? 14f : 0f), 0f, ColWidth[c] - (c == 1 ? 14f : 0f), TableHeader - 4f, true, false);
-                BestFit(t, 14, 24);
+                BestFit(t, 20, TextSize.Min);
             }
-            var rule = Child(header, "Rule", 0f, TableHeader - 2f, 1048f, 2f);
+            var rule = Child(header, "Rule", 0f, TableHeader - 2f, ContentWidth, 2f);
             UIKit.Image(rule, WithAlpha(BrandGold, 0.6f)).raycastTarget = false;
 
+            float h = tableRow - 4f;
             for (int i = 0; i < TableRows; i++)
             {
                 var line = new TableLine { root = UIKit.Rect("Row " + (i + 1), page2) };
-                Box(line.root, 16f, RecapPageTop + TableHeader + i * TableRow, 1048f, TableRow - 3f);
+                Box(line.root, Margin, recapPageTop + TableHeader + i * tableRow + 2f, ContentWidth, h);
                 Solid(line.root, i % 2 == 0 ? NightSolid : new Color(0.07f, 0.085f, 0.11f, 0.95f), 8f);
-                var bar = Child(line.root, "Place", 0f, 6f, 5f, TableRow - 15f);
+                var bar = Child(line.root, "Place", 0f, 7f, 5f, h - 14f);
                 line.bar = UIKit.Image(bar, i < 3 ? PlaceColors[i] : Color.clear);
                 line.bar.raycastTarget = false;
                 line.group = line.root.gameObject.AddComponent<CanvasGroup>();
-                line.rank = TxtAt(line.root, "", UIKit.Display, 32, UIKit.Ink, TextAnchor.MiddleCenter, ColLeft[0], 0f, ColWidth[0], TableRow - 3f, true);
-                line.crown = Child(line.root, "Crown", ColLeft[1] + 8f, 4f, 34f, 34f);
+                line.rank = TxtAt(line.root, "", UIKit.Display, 34, UIKit.Ink, TextAnchor.MiddleCenter, ColLeft[0], 0f, ColWidth[0], h, true);
+                line.crown = Child(line.root, "Crown", ColLeft[1] + 8f, h * 0.5f - 17f, 34f, 34f);
                 var crown = UIKit.Image(line.crown, BrandGold, CrownIcon);
                 crown.preserveAspect = true;
                 crown.raycastTarget = false;
-                line.name = TxtAt(line.root, "", UIKit.Heading, 36, UIKit.Ink, TextAnchor.MiddleLeft, ColLeft[1] + 12f, 0f, ColWidth[1] - 56f, TableRow - 3f);
+                line.name = TxtAt(line.root, "", UIKit.Heading, 36, UIKit.Ink, TextAnchor.MiddleLeft, ColLeft[1] + 12f, 0f, ColWidth[1] - 56f, h);
                 line.name.supportRichText = false;
-                BestFit(line.name, 22, 36);
-                line.contract = Child(line.root, "Contract", ColLeft[1] + ColWidth[1] - 40f, 5f, 32f, 32f);
+                BestFit(line.name, TextSize.Min, 36);
+                line.contract = Child(line.root, "Contract", ColLeft[1] + ColWidth[1] - 40f, h * 0.5f - 16f, 32f, 32f);
                 var contract = UIKit.Image(line.contract, BrandGold, ContractIcon);
                 contract.preserveAspect = true;
                 contract.raycastTarget = false;
-                line.kills = TxtAt(line.root, "", UIKit.Display, 38, UIKit.Ink, TextAnchor.MiddleCenter, ColLeft[2], 0f, ColWidth[2], TableRow - 3f);
-                line.damage = TxtAt(line.root, "", UIKit.Heading, 34, UIKit.Ink, TextAnchor.MiddleCenter, ColLeft[3], 0f, ColWidth[3], TableRow - 3f);
-                BestFit(line.damage, 22, 34);
-                line.weaponIcon = Child(line.root, "Weapon", ColLeft[4] + 4f, 6f, 30f, 30f);
+                line.kills = TxtAt(line.root, "", UIKit.Display, 40, UIKit.Ink, TextAnchor.MiddleCenter, ColLeft[2], 0f, ColWidth[2], h);
+                line.damage = TxtAt(line.root, "", UIKit.Heading, 34, UIKit.Ink, TextAnchor.MiddleCenter, ColLeft[3], 0f, ColWidth[3], h);
+                BestFit(line.damage, TextSize.Min, 34);
+                line.weaponIcon = Child(line.root, "Weapon", ColLeft[4] + 4f, h * 0.5f - 15f, 30f, 30f);
                 line.weaponImage = UIKit.Image(line.weaponIcon, WeaponColor);
                 line.weaponImage.preserveAspect = true;
                 line.weaponImage.raycastTarget = false;
-                line.weapon = TxtAt(line.root, "", UIKit.Display, 30, UIKit.Ink, TextAnchor.MiddleCenter, ColLeft[4] + 34f, 0f, ColWidth[4] - 36f, TableRow - 3f);
-                BestFit(line.weapon, 18, 30);
-                line.state = TxtAt(line.root, "", UIKit.Display, 26, UIKit.Ink, TextAnchor.MiddleCenter, ColLeft[5], 0f, ColWidth[5] - 6f, TableRow - 3f, true);
-                BestFit(line.state, 16, 26);
+                line.weapon = TxtAt(line.root, "", UIKit.Display, 30, UIKit.Ink, TextAnchor.MiddleCenter, ColLeft[4] + 34f, 0f, ColWidth[4] - 36f, h);
+                BestFit(line.weapon, TextSize.Min, 30);
+                line.state = TxtAt(line.root, "", UIKit.Display, 26, UIKit.Ink, TextAnchor.MiddleCenter, ColLeft[5], 0f, ColWidth[5] - 6f, h, true);
+                BestFit(line.state, 20, 26);
                 line.root.gameObject.SetActive(false);
                 table[i] = line;
             }
@@ -268,6 +296,7 @@ namespace Survivor
                 SetRecapTitle(round.LastChatWon ? "LE CHAT GAGNE !" : "LE PATRON GAGNE", round.LastChatWon ? UIKit.Safe : UIKit.Blood);
             recapHeader.score.text = ScoreLine(round);
             recapHeader.info.text = $"PROCHAIN PATRON : NIVEAU {round.PatronLevel}";
+            TallyRound(round);
             FillRecap(round);
         }
 
@@ -276,6 +305,7 @@ namespace Survivor
             recapActive = false;
             recapTitleSet = false;
             recapRoot.gameObject.SetActive(false);
+            CommitFanBoards();
         }
 
         /// <summary>The round's result banner becomes the recap's title (LiveRound says it as COUPEZ starts).</summary>
@@ -292,6 +322,7 @@ namespace Survivor
         /// <summary>LiveRound fills its recap before this event: rebuild with it (the timing of the animation stays).</summary>
         void OnRoundEnded(bool chatWon)
         {
+            if (hookedRound) TallyRound(hookedRound);
             if (recapActive) recapDirty = true;
         }
 
@@ -328,7 +359,7 @@ namespace Survivor
                 var r = recapRows[i];
                 s.name.text = Short(SafeName(r.viewer), 16);
                 s.name.color = ViewerColor(r.viewer);
-                s.kills.text = r.kills + (r.kills == 1 ? "<size=30><color=#" + Hex(Caption) + "> TUÉ</color></size>" : "<size=30><color=#" + Hex(Caption) + "> TUÉS</color></size>");
+                s.kills.text = r.kills + "<size=30><color=#" + Hex(Caption) + (r.kills == 1 ? "> TUÉ" : "> TUÉS") + "</color></size>";
                 s.weapon.text = WeaponText(r.family, r.weaponLevel, r.tier);
                 s.root.localScale = Vector3.zero;
                 s.group.alpha = 0f;
@@ -339,14 +370,14 @@ namespace Survivor
             AddAward("DERNIER DEBOUT", round.LastStanding);
             AddAward("MEILLEUR NOUVEAU", round.BestRookie);
             for (int i = awardCount; i < 2; i++) awards[i].root.gameObject.SetActive(false);
-            if (awardCount == 1) Box(awards[0].root, 282f, AwardsTop, 516f, AwardHeight);
+            if (awardCount == 1) Box(awards[0].root, 540f - AwardWidth * 0.5f, awardsTop, AwardWidth, AwardHeight);
 
             hasRecord = round.NewRecord && round.RecordLevel > 0;
             recordRoot.gameObject.SetActive(hasRecord);
             if (hasRecord)
             {
                 recordText.text = $"NOUVEAU RECORD  ·  PATRON NIVEAU {round.RecordLevel}";
-                SetTop(recordRoot, awardCount > 0 ? AwardsTop + AwardHeight + 10f : AwardsTop);
+                SetTop(recordRoot, awardCount > 0 ? awardsTop + AwardHeight + Space.S : awardsTop);
             }
 
             // Page 2: the table, the sponsors, the contract nudge.
@@ -366,16 +397,31 @@ namespace Survivor
             contractRoot.gameObject.SetActive(hasContract);
             if (hasContract) contractText.text = contract;
             hasPage2 = recapRows.Count > 0 || hasSponsors || hasContract;
-            // A single page: its tab alone (the control shrinks to it).
-            tab2.gameObject.SetActive(hasPage2);
-            tabsRoot.sizeDelta = new Vector2(hasPage2 ? 484f : 248f, TabsHeight);
+
+            // Page 3: the live's boards.
+            hasPage3 = FillFanBoards(round);
+
+            // The control shows the pages that exist, side by side.
+            recapPageCount = 0;
+            recapPages[recapPageCount++] = PodiumPage;
+            if (hasPage2) recapPages[recapPageCount++] = TablePage;
+            if (hasPage3) recapPages[recapPageCount++] = LivePage;
+            for (int i = 0; i < 3; i++) SetActive(tabs[i], false);
+            for (int s = 0; s < recapPageCount; s++)
+            {
+                var tab = tabs[recapPages[s]];
+                SetActive(tab, true);
+                ((RectTransform)tab.transform).anchoredPosition = new Vector2(6f + s * TabWidth, -4f);
+            }
+            tabsRoot.sizeDelta = new Vector2(recapPageCount * TabWidth + 12f, TabsHeight);
+            shownPage = -1;
         }
 
         void AddAward(string title, LiveViewer v)
         {
             if (v == null || string.IsNullOrEmpty(v.name) || awardCount >= 2) return;
             var a = awards[awardCount];
-            Box(a.root, awardCount == 0 ? 16f : 548f, AwardsTop, 516f, AwardHeight);
+            Box(a.root, awardCount == 0 ? Margin : Margin + AwardWidth + CardGap, awardsTop, AwardWidth, AwardHeight);
             a.root.gameObject.SetActive(true);
             a.title.text = title;
             FitTag(a.title);
@@ -386,6 +432,7 @@ namespace Survivor
 
         void FillTableLine(TableLine line, int i, RecapRow r)
         {
+            float h = tableRow - 4f;
             line.rank.text = (i + 1).ToString();
             line.rank.color = i < 3 ? PlaceColors[i] : UIKit.Ink;
             SetActive(line.crown, r.mvp);
@@ -393,7 +440,7 @@ namespace Survivor
             var nameRect = line.name.rectTransform;
             float left = ColLeft[1] + (r.mvp ? 50f : 12f);
             nameRect.anchoredPosition = new Vector2(left, nameRect.anchoredPosition.y);
-            nameRect.sizeDelta = new Vector2(ColLeft[1] + ColWidth[1] - left - (r.contract ? 46f : 8f), TableRow - 3f);
+            nameRect.sizeDelta = new Vector2(ColLeft[1] + ColWidth[1] - left - (r.contract ? 46f : 8f), h);
             line.name.text = SafeName(r.viewer);
             line.name.color = ViewerColor(r.viewer);
             line.kills.text = r.kills.ToString();
@@ -485,6 +532,7 @@ namespace Survivor
 
         void UpdateRecap(LiveRound round, float now)
         {
+            UpdateFans(round, now);
             if (!recapActive)
             {
                 if (recapRoot.gameObject.activeSelf) recapRoot.gameObject.SetActive(false);
@@ -507,25 +555,38 @@ namespace Survivor
             int secs = Mathf.Max(0, Mathf.CeilToInt(round.TimeLeft));
             SetCountdown(recapHeader, round.Paused ? "PAUSE" : "SUITE", secs, Mathf.Clamp01(round.TimeLeft / Mathf.Max(1f, round.coupezTime)), now);
 
-            float switchAt = hasPage2 ? Page2At : float.MaxValue;
-            float p1 = t < switchAt ? Mathf.Clamp01((t - RecapIntro) / 0.25f) : Mathf.Clamp01(1f - (t - switchAt) / 0.25f);
-            float p2 = hasPage2 ? Mathf.Clamp01((t - switchAt) / 0.25f) : 0f;
-            page1Group.alpha = p1;
-            page2Group.alpha = p2;
-            SetActive(page1, p1 > 0f);
-            SetActive(page2, p2 > 0f);
+            // The pages share COUPEZ evenly; the next one cross-fades in over a quarter second.
+            float span = Mathf.Max(3.5f, (round.coupezTime - RecapIntro - RecapOutro) / Mathf.Max(1, recapPageCount));
+            float a1 = 0f, a2 = 0f, a3 = 0f, t1 = 0f, t2 = 0f, t3 = 0f;
+            int current = 0;
+            for (int s = 0; s < recapPageCount; s++)
+            {
+                float start = RecapIntro + s * span;
+                float end = s + 1 < recapPageCount ? start + span : float.MaxValue;
+                if (t >= start && s > 0) current = s;
+                float a = t < end ? Mathf.Clamp01((t - start) / 0.25f) : Mathf.Clamp01(1f - (t - end) / 0.25f);
+                switch (recapPages[s])
+                {
+                    case PodiumPage: a1 = a; t1 = t - start; break;
+                    case TablePage: a2 = a; t2 = t - start; break;
+                    default: a3 = a; t3 = t - start; break;
+                }
+            }
+            page1Group.alpha = a1;
+            page2Group.alpha = a2;
+            SetActive(page1, a1 > 0f);
+            SetActive(page2, a2 > 0f);
+            UpdateFanPage(t3, a3);
 
-            int page = t >= switchAt ? 2 : 1;
+            int page = recapPages[current];
             if (page != shownPage)
             {
                 shownPage = page;
-                SetTab(tab1, tab1Text, page == 1);
-                SetTab(tab2, tab2Text, page == 2);
+                for (int i = 0; i < 3; i++) SetTab(tabs[i], tabTexts[i], i == page);
             }
 
-            if (p1 > 0f)
+            if (a1 > 0f)
             {
-                float t1 = t - RecapIntro;
                 for (int i = 0; i < 3; i++)
                     if (podium[i].root.gameObject.activeSelf) Pop(podium[i].root, podium[i].group, t1 - PodiumDelay[i], i == 0 ? 0.4f : 0.6f);
                 for (int i = 0; i < awardCount; i++)
@@ -536,9 +597,8 @@ namespace Survivor
                 }
                 if (hasRecord) recordGroup.alpha = Mathf.Clamp01((t1 - 1.8f) / 0.3f);
             }
-            if (p2 > 0f)
+            if (a2 > 0f)
             {
-                float t2 = t - switchAt;
                 for (int i = 0; i < TableRows; i++)
                 {
                     if (!table[i].root.gameObject.activeSelf) continue;

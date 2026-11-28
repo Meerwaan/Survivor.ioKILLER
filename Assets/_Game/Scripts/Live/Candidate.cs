@@ -70,8 +70,9 @@ namespace Survivor
         const float HomePull = 0.7f, HomePullMax = 1.4f, Wander = 0.7f;
 
         // Tap-to-boost: the likes the viewer sent in the last seconds (a leaky bucket, LikeMemory seconds of memory)
-        // give a rate; LikesForMax likes per second or more = LikeBoostMax. The boost eases toward it.
-        const float LikeMemory = 2.5f, LikesForMax = 12f, LikeCurve = 0.7f, LikeRise = 1.5f, LikeFall = 0.35f;
+        // give a rate; LikesForMax likes per second or more = LikeBoostMax. The boost eases toward it. Version 6: 9 likes a
+        // second (was 12) for the full x2, so an ordinary tapper (4-6 a second) already gets x1.6-1.8: tapping is what wins.
+        const float LikeMemory = 2.5f, LikesForMax = 9f, LikeCurve = 0.7f, LikeRise = 1.5f, LikeFall = 0.35f;
         /// <summary>Share of the like boost that goes to the fire rate (the rest to the damage): x2 = fire x1.52, damage x1.32.</summary>
         const float LikeFireShare = 0.6f;
         static readonly Color LikePink = new(1.0f, 0.5f, 0.71f);
@@ -128,25 +129,60 @@ namespace Survivor
         /// <summary>Families a viewer can pick by typing the word in the chat.</summary>
         public static readonly string[] Families = { "revolver", "pompe", "machette", "tesla" };
 
+        /// <summary>What <see cref="ChooseWeapon"/> did: nothing (already held), the weapon changed, or it changes when the wait is over.</summary>
+        public enum WeaponChange { Same, Now, Later }
+
         /// <summary>
-        /// The viewer typed a family name: their weapon changes now during the inscriptions (or right after joining),
-        /// else at the next round. The choice is kept in their profile. <see cref="ChosenFamily"/> tells what comes next.
+        /// Seconds between two weapon changes during the fight (version 8): typing the four words in a row does not make
+        /// the candidate flicker through them. Outside the fight a change is always at once.
         /// </summary>
-        public void ChooseWeapon(string family)
+        public const float WeaponSwitchCooldown = 8f;
+        /// <summary>The weapon changed during this round's fight: the families' balance leaves this candidate out.</summary>
+        public bool SwitchedThisRound { get; private set; }
+        /// <summary>Seconds before a weapon asked for during the fight arrives (0 = nothing waits).</summary>
+        public float WeaponSwitchIn => switchPending ? Mathf.Max(0f, nextSwitchAt - Time.time) : 0f;
+
+        /// <summary>
+        /// The viewer typed a family name (version 8, Docs/ModeLive.md 20): the weapon changes AT ONCE, during the fight
+        /// too, at the candidate's current level (BuildWeapon levels the new one to where it stands). During the fight,
+        /// once every <see cref="WeaponSwitchCooldown"/> seconds: a word typed in the wait is kept and the weapon changes
+        /// when it is over. The choice is kept in their profile. <see cref="ChosenFamily"/> tells what comes next.
+        /// </summary>
+        public WeaponChange ChooseWeapon(string family)
         {
-            if (Array.IndexOf(Families, family) < 0) return;
+            if (Array.IndexOf(Families, family) < 0) return WeaponChange.Same;
             var profile = Viewer != null ? LiveProfiles.Get(Viewer) : null;
             if (profile != null) profile.weapon = family;
             ChosenFamily = family;
-            if (family == WeaponFamily) return;
-            var round = LiveRound.Instance;
-            if (!round || round.Phase == LivePhase.Inscriptions || Time.time - createdAt < JoinGrace)
+            if (family == WeaponFamily)
             {
-                WeaponFamily = family;
-                BuildWeapon();
-                ApplyStats();
-                shownTier = WeaponTier;
+                switchPending = false;
+                return WeaponChange.Same;
             }
+            var round = LiveRound.Instance;
+            bool fight = round && round.Fighting && Time.time - createdAt >= JoinGrace;
+            if (fight && Time.time < nextSwitchAt)
+            {
+                switchPending = true;
+                return WeaponChange.Later;
+            }
+            SwitchWeapon(fight);
+            return WeaponChange.Now;
+        }
+
+        /// <summary>Takes <see cref="ChosenFamily"/> now, at the same level; during the fight it shows (a ring in the viewer's color) and starts the wait.</summary>
+        void SwitchWeapon(bool fight)
+        {
+            switchPending = false;
+            WeaponFamily = ChosenFamily;
+            BuildWeapon();
+            ApplyStats();
+            shownTier = WeaponTier;
+            if (!fight) return;
+            SwitchedThisRound = true;
+            nextSwitchAt = Time.time + WeaponSwitchCooldown;
+            var fx = GameFX.Instance;
+            if (fx && !Down && Viewer != null) fx.Ring(Position, 1.6f * bodyScale, Viewer.color * 1.6f, 0.35f);
         }
 
         /// <summary>
@@ -318,7 +354,7 @@ namespace Survivor
 
         /// <summary>
         /// The viewer tapped <paramref name="count"/> likes (LiveGifts, from the platform's batched like events). About
-        /// 12 likes a second (a fast tapper does 10-15) gives the full x2 within 2-3 s; 3 a second about x1.4. It eases back
+        /// 9 likes a second (a fast tapper does 10-15) gives the full x2 within 2-3 s; 3 a second about x1.46. It eases back
         /// to x1 over a few seconds once they stop.
         /// </summary>
         public void AddLikes(int count)
@@ -400,6 +436,7 @@ namespace Survivor
             chatReviveReadyAt = Time.time + ChatReviveCooldown;
             Revive(ChatReviveHealth);
             var fx = GameFX.Instance;
+            using var moment = LiveClarity.Major(); // the viewer's own comeback: drawn in full whatever the crowd
             if (fx && Viewer != null)
             {
                 fx.Ring(Position, 2f, Viewer.color * 2f, 0.5f);
@@ -427,6 +464,15 @@ namespace Survivor
             return i >= 0 ? FamilyTitles[i] : "";
         }
 
+        /// <summary>The family with its article, for a sentence ("LE REVOLVER GAGNE", never "LA REVOLVER").</summary>
+        public static string FamilyWithArticle(string family)
+        {
+            int i = Array.IndexOf(Families, family);
+            return i >= 0 && i < FamilyArticles.Length ? FamilyArticles[i] : FamilyTitle(family);
+        }
+
+        static readonly string[] FamilyArticles = { "LE REVOLVER", "LA POMPE", "LA MACHETTE", "LE TESLA" };
+
         /// <summary>
         /// The family a chat message asks for, or null: the message is (or starts with) a family word, in any case, with or
         /// without accents, singular or plural ("pompe", "Éclair !", "!machettes", "fusil stp").
@@ -434,10 +480,13 @@ namespace Survivor
         public static string ParseFamily(string text)
         {
             if (string.IsNullOrEmpty(text)) return null;
+            // No emoji here: an emoji anywhere in a long sentence ("gg 💥💥 on va le défoncer") must not switch a
+            // player's weapon. AskedFamily still takes one in a short message ("💥", "go 🔪") through FindFamily.
             int n = text.Length, i = 0;
             while (i < n && !char.IsLetter(text[i]))
             {
                 if (char.IsDigit(text[i])) return null; // "1", "2k8": not a command
+                if (text[i] == '@') return null;        // "@tesla_queen bien joué": a name, not a weapon
                 if (++i > 3) return null;
             }
             int start = i;
@@ -450,6 +499,140 @@ namespace Survivor
             string family = MatchFamily(word);
             if (family == null && word.Length > 4 && word[word.Length - 1] == 's') family = MatchFamily(word.Substring(0, word.Length - 1));
             return family;
+        }
+
+        /// <summary>
+        /// The family a message names ANYWHERE in it, or null (version 8: how a viewer signs up, "je prends la pompe",
+        /// "go machette !", "🔫"). The first family word of the first 12 words wins; a word right after "pas", "plus",
+        /// "non" or "sans" does not count ("pas la pompe").
+        /// </summary>
+        public static string FindFamily(string text) => FindFamily(text, 12);
+
+        /// <summary>
+        /// The weapon a viewer already playing asks for: the message starts with a family word, or it is short (4 words at
+        /// most) and names one ("je veux la pompe"). A long sentence that only mentions a weapon changes nothing.
+        /// </summary>
+        public static string AskedFamily(string text)
+        {
+            string first = ParseFamily(text);
+            if (first != null) return first;
+            return FindFamily(text, 4) is string f && CountWords(text) <= 4 ? f : null;
+        }
+
+        static string FindFamily(string text, int maxWords)
+        {
+            if (string.IsNullOrEmpty(text)) return null;
+            string emoji = EmojiFamily(text);
+            if (emoji != null) return emoji;
+            int n = Mathf.Min(text.Length, 200), i = 0, words = 0;
+            bool negated = false;
+            var chars = new char[12];
+            while (i < n && words < maxWords)
+            {
+                while (i < n && !char.IsLetter(text[i])) i++;
+                int start = i;
+                while (i < n && char.IsLetter(text[i])) i++;
+                int length = i - start;
+                if (length == 0) break;
+                words++;
+                if (InMention(text, start))
+                {
+                    // "duel @glock_92", "gg @tesla_queen": a viewer's name, never a weapon. Skip the whole handle.
+                    while (i < n && !char.IsWhiteSpace(text[i])) i++;
+                    negated = false;
+                    continue;
+                }
+                // B6 (28/11): the gun names written with digits ("ak47", "ak-47", "m4", "m16", "mp5"): the letters alone
+                // are too short to be read below.
+                if (length <= 3 && i < n && (char.IsDigit(text[i]) || text[i] == '-') && AlnumFamily(text, start) is string gun)
+                {
+                    if (!negated) return gun;
+                    negated = false;
+                    continue;
+                }
+                if (length > 12) { negated = false; continue; }
+                for (int k = 0; k < length; k++) chars[k] = Fold(text[start + k]);
+                string word = new string(chars, 0, length);
+                if (length <= 2 && (i >= n || !char.IsLetterOrDigit(text[i])) && AlnumFamily(text, start) is string shortGun)
+                {
+                    // "ak" alone.
+                    if (!negated) return shortGun;
+                    negated = false;
+                    continue;
+                }
+                if (word == "pas" || word == "plus" || word == "non" || word == "sans")
+                {
+                    negated = true;
+                    continue;
+                }
+                // "pas la pompe", "pas d'épée", "sans l'éclair", "pas ma pompe": the small words keep the "pas".
+                if (length <= 2 || Determiners.Contains(word)) continue;
+                string family = length >= 3 ? MatchFamily(word) : null;
+                if (family == null && length > 4 && word[length - 1] == 's') family = MatchFamily(word.Substring(0, length - 1));
+                if (family != null && !negated) return family;
+                negated = false;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// The letters-and-digits word at <paramref name="start"/> ("ak47", "AK-47", "m4") when it is a gun's name: the
+        /// revolver (the game's gun). Null otherwise.
+        /// </summary>
+        static string AlnumFamily(string text, int start)
+        {
+            int n = Mathf.Min(text.Length, start + 8);
+            var sb = new System.Text.StringBuilder(8);
+            int j = start;
+            for (; j < n; j++)
+            {
+                char ch = text[j];
+                if (char.IsLetterOrDigit(ch)) sb.Append(char.ToLowerInvariant(ch));
+                else if (ch != '-') break;
+            }
+            if (j < text.Length && char.IsLetterOrDigit(text[j])) return null; // longer than any gun name
+            return GunNames.Contains(sb.ToString()) ? "revolver" : null;
+        }
+
+        static readonly HashSet<string> GunNames = new() { "ak", "ak47", "ak74", "m4", "m4a1", "m16", "mp5", "ar15", "g36" };
+
+        /// <summary>Words that sit between "pas" and the weapon without lifting the "pas" (folded: no accents, lower case).</summary>
+        static readonly HashSet<string> Determiners = new()
+        {
+            "la", "le", "les", "un", "une", "de", "du", "des", "au", "aux",
+            "ma", "ta", "sa", "mon", "ton", "son", "mes", "tes", "ses", "ce", "cet", "cette", "ces",
+        };
+
+        /// <summary>True when the word at <paramref name="start"/> belongs to a @handle ("@glock_92", "@_tesla").</summary>
+        static bool InMention(string text, int start)
+        {
+            for (int j = start - 1; j >= 0 && !char.IsWhiteSpace(text[j]); j--)
+                if (text[j] == '@') return true;
+            return false;
+        }
+
+        static int CountWords(string text)
+        {
+            int words = 0;
+            bool inWord = false;
+            foreach (char ch in text)
+            {
+                bool letter = char.IsLetterOrDigit(ch);
+                if (letter && !inWord) words++;
+                inWord = letter;
+            }
+            return words;
+        }
+
+        /// <summary>🔫 revolver, 🔪 🗡 ⚔ machette, ⚡ tesla, 💥 pompe (TikTok's chat is full of emojis).</summary>
+        static string EmojiFamily(string text)
+        {
+            if (text.IndexOf("\U0001F52B", StringComparison.Ordinal) >= 0) return "revolver";
+            if (text.IndexOf("\U0001F52A", StringComparison.Ordinal) >= 0 || text.IndexOf("\U0001F5E1", StringComparison.Ordinal) >= 0 ||
+                text.IndexOf('⚔') >= 0) return "machette";
+            if (text.IndexOf('⚡') >= 0) return "tesla";
+            if (text.IndexOf("\U0001F4A5", StringComparison.Ordinal) >= 0) return "pompe";
+            return null;
         }
 
         static string MatchFamily(string word)
@@ -477,10 +660,21 @@ namespace Survivor
 
         static readonly (string word, string family)[] Synonyms =
         {
-            ("revolver", "revolver"), ("flingue", "revolver"), ("pistolet", "revolver"), ("gun", "revolver"),
-            ("pompe", "pompe"), ("fusil", "pompe"), ("shotgun", "pompe"),
+            ("revolver", "revolver"), ("flingue", "revolver"), ("pistolet", "revolver"), ("pistol", "revolver"), ("gun", "revolver"),
+            ("revo", "revolver"), ("colt", "revolver"), ("glock", "revolver"), ("gunfight", "revolver"),
+            // B6 (28/11): the guns the chat names: the revolver (the game's gun); "ak47", "m4"... in AlnumFamily.
+            ("sniper", "revolver"), ("kalash", "revolver"), ("kalach", "revolver"), ("kalashnikov", "revolver"),
+            ("kalachnikov", "revolver"), ("mitraillette", "revolver"), ("mitrailleuse", "revolver"), ("uzi", "revolver"),
+            ("famas", "revolver"), ("carabine", "revolver"), ("deagle", "revolver"),
+            ("pompe", "pompe"), ("fusil", "pompe"), ("shotgun", "pompe"), ("calibre", "pompe"),
+            // and the explosives: the shotgun (its bursts).
+            ("bazooka", "pompe"), ("roquette", "pompe"), ("grenade", "pompe"), ("explosif", "pompe"), ("dynamite", "pompe"),
+            ("rpg", "pompe"),
             ("machette", "machette"), ("machete", "machette"), ("lame", "machette"), ("sabre", "machette"),
-            ("tesla", "tesla"), ("eclair", "tesla"),
+            ("couteau", "machette"), ("cuteau", "machette"), ("knife", "machette"), ("poignard", "machette"), ("katana", "machette"),
+            ("epee", "machette"), ("hache", "machette"), ("machet", "machette"),
+            ("tesla", "tesla"), ("eclair", "tesla"), ("foudre", "tesla"), ("elec", "tesla"), ("electrique", "tesla"),
+            ("electricite", "tesla"), ("taser", "tesla"), ("zap", "tesla"), ("eclairs", "tesla"),
         };
 
         /// <summary>Color of a power tier (aura, pop): 1 white, 2 green, 3 blue, 4 purple, 5 gold.</summary>
@@ -530,6 +724,20 @@ namespace Survivor
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
         Vector3 moveVel, facing = Vector3.forward, visualBaseScale = Vector3.one;
         float invulnerableUntil, regenAt, seed, createdAt, nextContractCheck, nextSparkle, nextShieldFx;
+        /// <summary>When an enemy last hurt this candidate (the ground ring flashes red, see UpdateMarker).</summary>
+        float hurtAt = -10f;
+        static readonly Color HurtRed = new(2.2f, 0.25f, 0.2f, 1f);
+        /// <summary>Brightest a ground ring may be at rest / spotlit or boosted by likes (the live's bloom threshold is 1).</summary>
+        const float RingCalm = 1.0f, RingBright = 1.3f;
+
+        /// <summary><paramref name="c"/> scaled down so its brightest channel is at most <paramref name="max"/>: same hue.</summary>
+        static Color KeepHue(Color c, float max)
+        {
+            float m = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
+            if (m <= max) return c;
+            float k = max / m;
+            return new Color(c.r * k, c.g * k, c.b * k, c.a);
+        }
         float baseSpeed, baseHealth, baseDamage, baseCooldown, baseArea;
         float bodyScale = 1f, colliderScale = 1f;
         int shownTier, roundLevels;
@@ -539,6 +747,9 @@ namespace Survivor
         // The chat's comebacks and heals (version 6): when the next one is allowed.
         float chatReviveReadyAt, chatHealReadyAt;
         bool likeHot;
+        // Weapon changes during the fight (version 8): when the next one is allowed, and a word typed in the wait.
+        float nextSwitchAt;
+        bool switchPending;
         /// <summary>Index of <see cref="WeaponFamily"/> in <see cref="Families"/> (the AI's distances per family).</summary>
         int familyIndex;
 
@@ -649,7 +860,9 @@ namespace Survivor
         static Transform Decal(Transform parent, string name, Material material, float y, out Renderer renderer)
         {
             var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            Destroy(quad.GetComponent<Collider>());
+            // Now, not at the end of the frame: parented under the candidate's rigidbody, the quad's mesh collider was a
+            // physics error for that frame ("Concave Mesh Colliders are not supported...", 28/11).
+            DestroyImmediate(quad.GetComponent<Collider>());
             quad.name = name;
             var t = quad.transform;
             t.SetParent(parent, false);
@@ -694,10 +907,11 @@ namespace Survivor
                 if (aura.gameObject.activeSelf != on) aura.gameObject.SetActive(on);
                 if (on)
                 {
+                    // Beauty pass: a soft glow hugging the ring, not a big disc (24 overlapping discs = colored soup).
                     float pulse = tier >= 5 ? 0.85f + 0.15f * Mathf.Sin(Time.time * 4f + seed) : 1f;
-                    float strength = tier >= 5 ? 0.6f : 0.42f;
+                    float strength = tier >= 5 ? 0.34f : 0.2f;
                     SetColor(auraRenderer, TierColor(tier) * (strength * pulse));
-                    aura.localScale = Vector3.one * ((1.75f + 0.12f * tier) * ground);
+                    aura.localScale = Vector3.one * ((1.4f + 0.08f * tier) * ground);
                 }
             }
 
@@ -707,7 +921,8 @@ namespace Survivor
                 if (contractRing.gameObject.activeSelf != on) contractRing.gameObject.SetActive(on);
                 if (on)
                 {
-                    SetColor(contractRenderer, Gold * (Down ? 0.35f : 0.8f));
+                    // A thin gold line, under the bloom: under contract reads, the viewer's own color stays on top.
+                    SetColor(contractRenderer, Gold * (Down ? 0.3f : 0.55f));
                     contractRing.localScale = Vector3.one * (markerScale + 0.35f);
                 }
             }
@@ -738,7 +953,8 @@ namespace Survivor
                 {
                     float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
                     float left = BuffLeft(LiveBuff.Shield);
-                    float fade = left < 1.5f && Mathf.Repeat(Time.time * 5f, 1f) < 0.5f ? 0.4f : 1f; // blinks before it ends
+                    // Dims as it ends (B8, 28/11: it blinked at 5 Hz for its last 1.5 s; owner's rule: nothing blinks).
+                    float fade = left < 1.5f ? Mathf.Lerp(0.35f, 1f, left / 1.5f) : 1f;
                     SetColor(shieldRenderer, new Color(0.42f, 0.31f, 0.07f) * ((0.8f + 0.3f * pulse) * fade));
                     shield.localPosition = new Vector3(0f, bodyScale, 0f);
                     shield.localScale = Vector3.one * (2.2f * bodyScale);
@@ -767,7 +983,12 @@ namespace Survivor
             Color c;
             float scale = 1.5f;
             if (Down) c = new Color(0.35f, 0.35f, 0.35f, 0.5f);
-            else if (HealthFraction < 0.35f && Mathf.Repeat(Time.time * 4f, 1f) < 0.5f) c = new Color(2.2f, 0.25f, 0.2f, 1f);
+            else if (HealthFraction < 0.35f)
+            {
+                // Low health: a slow swell toward red (never an on/off blink: a dozen of those strobed the arena).
+                float swell = 0.5f + 0.5f * Mathf.Sin(Time.time * 5f + seed);
+                c = Color.Lerp(Viewer.color * 1.2f, HurtRed, 0.35f + 0.5f * swell);
+            }
             else if (Spotlit)
             {
                 float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 9f);
@@ -789,6 +1010,14 @@ namespace Survivor
                     GameFX.Instance.Embers(Position + Vector3.up * (1.9f * bodyScale), 0.25f, 1, LikePink * (1.2f + heat));
                 }
             }
+            // Under the bloom (Docs/ModeLive.md 17): a pastel ring pushed to x2.6 by the spotlight or the likes turned
+            // white-yellow and lost the viewer's color, the one thing that tells two dozen look-alikes apart. The
+            // brightness is capped (the hue stays), the spotlight and the likes show in the ring's size and beat.
+            if (!Down && HealthFraction >= 0.35f) c = KeepHue(c, Spotlit || heat > 0.05f ? RingBright : RingCalm);
+            // Just hit by an enemy: the ring goes red and fades back in 0.35 s. "Who is being attacked" reads on the
+            // ring itself, nothing new drawn over the crowd (Docs/ModeLive.md 17).
+            float hurt = Down ? 0f : 1f - Mathf.Clamp01((Time.time - hurtAt) / 0.35f);
+            if (hurt > 0f) c = Color.Lerp(c, HurtRed, 0.85f * hurt);
             c.a = Down ? 0.5f : 1f;
             SetColor(markerRenderer, c);
             marker.localScale = Vector3.one * (scale * Mathf.Lerp(1f, bodyScale, 0.7f));
@@ -975,6 +1204,8 @@ namespace Survivor
             Home = home;
             ChatRevivePending = false;
             chatReviveReadyAt = chatHealReadyAt = 0f;
+            SwitchedThisRound = switchPending = false;
+            nextSwitchAt = 0f;
             if (Down) StandUp();
             if (Bubble == KnockedOut)
             {
@@ -1089,6 +1320,7 @@ namespace Survivor
         void TierPop(int tier)
         {
             var fx = GameFX.Instance;
+            using var moment = LiveClarity.Major(); // a new power tier: rare, personal, drawn in full
             if (fx && !Down)
             {
                 Color c = TierColor(tier);
@@ -1311,6 +1543,7 @@ namespace Survivor
             regenAt = Time.time + RegenDelay;
             damage *= 1f - Mathf.Min(0.6f, Stats.armor);
             Health = Mathf.Max(0f, Health - damage);
+            hurtAt = Time.time;
             if (anim) anim.Hit();
             if (GameFX.Instance) GameFX.Instance.Blood(Position + Vector3.up, 2);
             if (Health <= 0f) Fall();
@@ -1334,6 +1567,7 @@ namespace Survivor
             SetKitActive(false);
             if (anim) anim.SetDead(true);
             var fx = GameFX.Instance;
+            using var moment = LiveClarity.Major(); // a K.O. must be seen: who fell, where
             if (fx)
             {
                 Vector3 p = Position;
@@ -1362,6 +1596,7 @@ namespace Survivor
             }
             Health = Mathf.Max(1f, MaxHealth * Mathf.Clamp01(fraction));
             invulnerableUntil = Time.time + 1.5f;
+            using var moment = LiveClarity.Major(); // back up: seen in full
             if (GameFX.Instance) GameFX.Instance.Ring(Position, 1.4f, GameFX.Heal * 2f, 0.45f);
         }
 
@@ -1407,6 +1642,17 @@ namespace Survivor
             {
                 var round = LiveRound.Instance;
                 if (round && round.Fighting) ChatComeback();
+            }
+            // A weapon asked for during the wait between two changes: it arrives now.
+            if (switchPending && Time.time >= nextSwitchAt)
+            {
+                if (ChosenFamily == WeaponFamily) switchPending = false;
+                else
+                {
+                    var round = LiveRound.Instance;
+                    SwitchWeapon(round && round.Fighting);
+                    Ping(WeaponTitle + " !", 2.5f);
+                }
             }
             if (specialGo && Time.time >= specialUntil)
             {

@@ -375,6 +375,7 @@ namespace Survivor.EditorTools
         {
             { "Ambre", 2.1f }, { "Fievreux", 4.4f }, { "Masse", 1.7f }, { "Cracheur", 2.0f }, { "Kyste", 1.9f },
             { "Colonie", 2.0f }, { "Rejeton", 3.4f }, { "Rat", 0.96f }, { "Pilleur", 4.38f }, { "Boucher", 2.02f },
+            { "Patron", 1.44f },
         };
 
         static float Speed(string file) => NaturalSpeed.TryGetValue(file, out var v) ? v : 2f;
@@ -446,6 +447,14 @@ namespace Survivor.EditorTools
             {
                 bloodA = new Color(0.6f, 0.32f, 0.06f), bloodB = new Color(0.95f, 0.6f, 0.2f),
                 splat = new Color(0.5f, 0.26f, 0.05f, 0.6f), gib = new Color(0.95f, 0.6f, 0.22f), inner = new Color(0.5f, 0.24f, 0.05f),
+            };
+
+            // the Patron's REGEN exoskeleton takes the hits: white plate chips, cyan sparks, dark oil (no red: red is danger,
+            // amber is the infection, Docs/ModeLive.md 16.1)
+            public static Gore Machine => new()
+            {
+                bloodA = new Color(0.72f, 0.76f, 0.8f), bloodB = new Color(0.3f, 0.82f, 0.9f),
+                splat = new Color(0.05f, 0.06f, 0.07f, 0.6f), gib = new Color(0.88f, 0.9f, 0.92f), inner = new Color(0.12f, 0.13f, 0.15f),
             };
 
             // a human: a little red, cloth

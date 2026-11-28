@@ -32,7 +32,9 @@ namespace Survivor
         const float PitNear = -11.5f;
 
         /// <summary>URP lights fall off with the square of the distance: these are for lamps 15-19 m away.</summary>
-        const float KeyPower = 260f, RimPower = 70f, AccentPower = 160f;
+        // Beauty pass 2026-11-27: the models now take these lights (Cordon/Character reads additional lights), so the key
+        // is the main light of the stage and the colored rims cut the silhouettes out of the dark floor.
+        const float KeyPower = 420f, RimPower = 130f, AccentPower = 160f;
 
         // ---------- Colors ----------
 
@@ -183,9 +185,11 @@ namespace Survivor
             // The dolly track and its camera, a pedestal camera, the jib reaching over the lip.
             for (int i = -1; i <= 1; i++) Piece("Rail", new Vector3(i * 4f, 0f, -7.05f), 90f);
             Camera3D(new Vector3(-2.1f, 0f, -7.05f), 6f);
-            Camera3D(new Vector3(3.3f, 0f, -7.9f), -14f);
-            Piece("Jib", new Vector3(5.3f, 0f, -10.2f), -38f);
-            Tally(new Vector3(5.3f, 0f, -10.2f), -38f, new Vector3(0f, 2.36f, 4.65f));
+            // The pedestal camera and the jib keep clear of the set's monitor (the pit's right third, LiveScreen): the
+            // camera moves in toward the middle, the jib goes to the left corner (under TikTok's comments: decor only).
+            Camera3D(new Vector3(0.8f, 0f, -7.9f), -8f);
+            Piece("Jib", new Vector3(-6.4f, 0f, -10.2f), 38f);
+            Tally(new Vector3(-6.4f, 0f, -10.2f), 38f, new Vector3(0f, 2.36f, 4.65f));
 
             // The show's logo painted on the pit floor.
             FloorLogo(new Vector3(-0.4f, 0.012f, -8.75f));
@@ -198,6 +202,11 @@ namespace Survivor
             Piece("Case", new Vector3(4.55f, 0f, -6.6f), -8f);
             Piece("Speaker", new Vector3(-5.9f, 0f, -6.3f), 18f);
             Piece("Speaker", new Vector3(6.1f, 0f, -6.6f), -20f);
+
+            // The set's monitor (Docs/ModeLive.md 17.2): the right third of the pit, out of TikTok's comments. It shows
+            // the K.O. who must write, the big gifts' thanks, how to join.
+            var frame = LitMaterial(baseMat, null, "Live Monitor Frame (runtime)", 0.45f, new Color(0.05f, 0.055f, 0.065f));
+            LiveScreen.Build(root, cam, LiveSafeZone.PitMonitor, frame);
         }
 
         void Camera3D(Vector3 pos, float yaw)
@@ -324,8 +333,7 @@ namespace Survivor
             vignette.intensity.Override(0.3f);
             vignette.smoothness.Override(0.5f);
             vignette.color.Override(new Color(0.01f, 0.015f, 0.03f));
-            var grain = profile.Add<FilmGrain>(true);
-            grain.intensity.Override(0.06f);
+            // No film grain (the solo profile's is off too): the stream's re-encode turns it into blocky noise.
             volume.sharedProfile = profile;
         }
 
@@ -389,7 +397,8 @@ namespace Survivor
                     break;
                 case LivePhase.Patron:
                     led = Red; beam = new Color(1f, 0.55f, 0.45f); rimL = Red; rimR = Gold; acc = Red;
-                    beamAlpha = 0.4f; sweep = 0.9f; accPower = 0.55f + 0.45f * Mathf.Sin(now * 6.5f);
+                    // A slow, shallow breath (owner's rule: nothing blinks; it pulsed from 10 % to 100 % about once a second).
+                    beamAlpha = 0.4f; sweep = 0.9f; accPower = 0.6f + 0.1f * Mathf.Sin(now * 1.6f);
                     break;
                 case LivePhase.Coupez:
                     led = Gold; beam = Gold; rimL = Gold; rimR = Gold; acc = Gold;
@@ -408,7 +417,7 @@ namespace Survivor
             moodAccent = Color.Lerp(moodAccent, acc, k);
             moodBeamAlpha = Mathf.Lerp(moodBeamAlpha, beamAlpha, k);
             moodSweep = Mathf.Lerp(moodSweep, sweep, k);
-            moodAccentPower = Mathf.Lerp(moodAccentPower, accPower, phase == LivePhase.Patron ? 1f : k);
+            moodAccentPower = Mathf.Lerp(moodAccentPower, accPower, k);
             float flash = Mathf.Clamp01((flashUntil - now) / 0.9f);
 
             // LED strips: a chase that runs along the lips, brighter on a flash.
@@ -822,6 +831,14 @@ namespace Survivor
             Image dot, scan;
             RectTransform logoRoot;
             int shownKey = int.MinValue;
+            /// <summary>
+            /// The line stays inside the panel, clear of the truss poles at its edges (owner, 28/11: "MA|NCHE", "AR|ME"
+            /// were crossed by them): this far from each side, shrunk to fit (70 down to <see cref="LineMin"/>), else the
+            /// short version of the line.
+            /// </summary>
+            const float LinePad = 45f;
+            const int LineMax = 70, LineMin = 46;
+            float lineRoom;
 
             public static ScreenContent Build(Transform parent, Vector3 pos, Vector2 meters)
             {
@@ -874,8 +891,14 @@ namespace Survivor
                 s.line.horizontalOverflow = HorizontalWrapMode.Overflow;
                 UIKit.Place(s.line.rectTransform, UIKit.Bottom, new Vector2(0f, 34f), new Vector2(w, 90f));
 
-                // Scanlines over everything, rolling slowly (an LED wall, not a poster).
-                var scanRect = UIKit.Rect("Scan", rt);
+                s.lineRoom = w - 2f * LinePad;
+
+                // Scanlines over everything, rolling slowly (an LED wall, not a poster), clipped to the wall: the band
+                // used to hang above and below the panel.
+                var scanClip = UIKit.Rect("Scan Clip", rt);
+                UIKit.Stretch(scanClip);
+                scanClip.gameObject.AddComponent<RectMask2D>();
+                var scanRect = UIKit.Rect("Scan", scanClip);
                 UIKit.Stretch(scanRect);
                 s.scan = UIKit.Image(scanRect, new Color(1f, 1f, 1f, 0.05f), UIKit.FadeUpSprite);
                 s.scan.raycastTarget = false;
@@ -896,21 +919,39 @@ namespace Survivor
                 switch (round.Phase)
                 {
                     case LivePhase.Inscriptions:
-                        line.text = $"MANCHE {round.Round}  ·  ÉCRIS POUR JOUER";
+                        string call = LiveRound.JoinByWeapon ? "ÉCRIS TON ARME" : "ÉCRIS POUR JOUER";
+                        Fit($"MANCHE {round.Round}  ·  {call}", call);
                         line.color = new Color(0.98f, 0.8f, 0.3f);
                         break;
                     case LivePhase.Show:
-                        line.text = $"LE CHAT {round.ChatWins}  –  {round.PatronWins} LE PATRON";
+                        Fit($"LE CHAT {round.ChatWins}  –  {round.PatronWins} LE PATRON", $"CHAT {round.ChatWins} – {round.PatronWins} PATRON");
                         line.color = Color.white;
                         break;
                     case LivePhase.Patron:
-                        line.text = $"LE PATRON  ·  NIVEAU {round.PatronLevel}";
+                        Fit($"LE PATRON  ·  NIVEAU {round.PatronLevel}", $"PATRON NIV. {round.PatronLevel}");
                         line.color = new Color(1f, 0.35f, 0.3f);
                         break;
                     default:
-                        line.text = "COUPEZ !";
+                        Fit("COUPEZ !", "COUPEZ !");
                         line.color = new Color(0.98f, 0.8f, 0.3f);
                         break;
+                }
+            }
+
+            /// <summary>The line at the biggest size that fits the panel's room; too long even at the smallest: the short one.</summary>
+            void Fit(string text, string shortText)
+            {
+                line.text = text;
+                for (int size = LineMax; size >= LineMin; size -= 2)
+                {
+                    line.fontSize = size;
+                    if (line.preferredWidth <= lineRoom) return;
+                }
+                line.text = shortText;
+                for (int size = LineMax; size >= LineMin; size -= 2)
+                {
+                    line.fontSize = size;
+                    if (line.preferredWidth <= lineRoom) return;
                 }
             }
         }

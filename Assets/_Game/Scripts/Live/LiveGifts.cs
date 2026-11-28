@@ -48,10 +48,10 @@ namespace Survivor
         static LiveGifts()
         {
             Tiers.Add(new Tier { minCoins = 1, title = "BOOST", legend = "ton arme +1, tir x2", example = "Rose", color = UIKit.Hex(0x7CE38B) });
-            Tiers.Add(new Tier { minCoins = 10, title = "GÉANT", legend = "arme +3, géant 12 s", example = "Donut", color = UIKit.Hex(0x5AB8FF) });
-            Tiers.Add(new Tier { minCoins = 100, title = "FRAPPE ORBITALE", legend = "laser + rage pour tous", example = "Cœurs", color = UIKit.Hex(0xFF5FC8), team = true });
-            Tiers.Add(new Tier { minCoins = 500, title = "BOMBARDEMENT", legend = "bombes, tous relevés", example = "Money Gun", color = UIKit.Hex(0xFF8A3D), team = true });
-            Tiers.Add(new Tier { minCoins = 1000, title = "LA STAR DU SOIR", legend = "LA BOMBE : écran rasé", example = "Galaxie", color = UIKit.Hex(0xF4C84A), team = true });
+            Tiers.Add(new Tier { minCoins = 10, title = "GÉANT", legend = "ton perso géant, arme +3", example = "Donut", color = UIKit.Hex(0x5AB8FF) });
+            Tiers.Add(new Tier { minCoins = 100, title = "FRAPPE ORBITALE", legend = "ton arme +6, laser pour tous", example = "Cœurs", color = UIKit.Hex(0xFF5FC8), team = true });
+            Tiers.Add(new Tier { minCoins = 500, title = "BOMBARDEMENT", legend = "ton arme ultime, bombes", example = "Money Gun", color = UIKit.Hex(0xFF8A3D), team = true });
+            Tiers.Add(new Tier { minCoins = 1000, title = "LA STAR DU SOIR", legend = "tenue d'or, écran rasé", example = "Galaxie", color = UIKit.Hex(0xF4C84A), team = true });
         }
 
         /// <summary>Index in <see cref="Tiers"/> for a value in coins (-1 = below the first tier).</summary>
@@ -110,7 +110,7 @@ namespace Survivor
         /// <summary>The likes gauge 0-1: full = the whole chat is revived and enraged.</summary>
         public float Audimat01 { get; protected set; }
 
-        /// <summary>Likes the audimat needs right now to fill: it follows the chat's likes rate (about 40 s of fight).</summary>
+        /// <summary>Likes the audimat needs right now to fill: it follows the chat's likes rate (about 30 s of fight).</summary>
         public int AudimatGoal => Mathf.RoundToInt(Mathf.Clamp(likesPerSecond * AudimatFillSeconds, AudimatMinGoal, AudimatMaxGoal));
         /// <summary>The chat's likes per second, smoothed over ~20 s.</summary>
         public float LikesPerSecond => likesPerSecond;
@@ -145,7 +145,9 @@ namespace Survivor
         // ---------- Tuning ----------
 
         /// <summary>Seconds of fight the audimat should take to fill at the chat's current likes rate.</summary>
-        const float AudimatFillSeconds = 40f;
+        const float AudimatFillSeconds = 30f;
+        /// <summary>RAGE for the whole chat when the audimat is full (version 6: 10 s, was 8: the likes are what wins).</summary>
+        const float AudimatRage = 10f;
         /// <summary>
         /// No real ceiling (version 6): the old 6000 let a 10 000-viewer live fill it every few seconds (permanent RAGE
         /// and revives). The goal follows the likes rate whatever the audience.
@@ -473,7 +475,7 @@ namespace Survivor
             if (amount > 0f) Audimat01 = Mathf.Min(1f, Audimat01 + amount);
         }
 
-        /// <summary>The goal follows the likes rate, so the gauge fills about every 40 s whether 20 or 2000 people tap.</summary>
+        /// <summary>The goal follows the likes rate, so the gauge fills about every 30 s whether 20 or 20 000 people tap.</summary>
         void UpdateLikesRate(float dt)
         {
             likeClock += dt;
@@ -493,8 +495,8 @@ namespace Survivor
             lastAudimatAt = Time.time;
             Audimat01 = 0f;
             ReviveAll(true);
-            BuffAll(LiveBuff.Rage, 8f, false);
-            RaiseAlert(new GiftAlert { title = "LE PUBLIC EN VEUT PLUS", subtitle = "tout le chat relevé et soigné · RAGE 8 s", color = LikeColor, seconds = 3.5f, big = true });
+            BuffAll(LiveBuff.Rage, AudimatRage, false);
+            RaiseAlert(new GiftAlert { title = "LE PUBLIC EN VEUT PLUS", subtitle = "tout le chat relevé et soigné · RAGE 10 s", color = LikeColor, seconds = 3.5f, big = true });
             SFX.Play(SfxId.Success, 0.8f, 1.1f);
             SFX.Play(SfxId.Frenzy, 0.7f);
             if (CameraFollow.Instance) CameraFollow.Instance.Shake(0.15f);

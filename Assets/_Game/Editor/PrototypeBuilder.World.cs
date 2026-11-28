@@ -136,9 +136,10 @@ namespace Survivor.EditorTools
 
             Get<Tonemapping>().mode.Override(TonemappingMode.ACES);
             var color = Get<ColorAdjustments>();
-            color.postExposure.Override(0.45f); // was 0.55: effects (HDR ~1.5) no longer blow out to flat white; phones stay bright enough
-            color.contrast.Override(14f);
-            color.saturation.Override(-18f);
+            color.postExposure.Override(0.62f); // effects (HDR ~1.5) don't blow out to flat white; phones stay bright enough
+            // Beauty pass 2026-11-27: less grey wash (-18 made everything muddy), more punch; still cold and gritty.
+            color.contrast.Override(20f);
+            color.saturation.Override(-6f);
             Get<WhiteBalance>().temperature.Override(-6f);
             var smh = Get<ShadowsMidtonesHighlights>();
             smh.shadows.Override(new Vector4(0.93f, 0.98f, 1.08f, 0f));   // bluish blacks
@@ -151,10 +152,10 @@ namespace Survivor.EditorTools
             vignette.intensity.Override(0.34f);
             vignette.smoothness.Override(0.45f);
             vignette.color.Override(new Color(0.02f, 0.03f, 0.05f));
+            // No film grain: on a phone (and in a TikTok stream re-encode) it reads as noise / pixels, not as film.
             var grain = Get<FilmGrain>();
-            grain.type.Override(FilmGrainLookup.Thin1);
-            grain.intensity.Override(0.16f);
-            grain.response.Override(0.8f);
+            grain.active = false;
+            grain.intensity.Override(0f);
             EditorUtility.SetDirty(profile);
             return profile;
         }
@@ -217,14 +218,23 @@ namespace Survivor.EditorTools
 
                 var go = new GameObject("Decor_" + e.name);
                 go.isStatic = false;
-                go.AddComponent<MeshFilter>().sharedMesh = mf.sharedMesh;
-                var r = go.AddComponent<MeshRenderer>();
+                // The FBX keeps Blender's Z-up mesh under a node rotated 90° on X: the mesh goes on a child with that
+                // node's transform (copying the bare mesh onto the root laid every street prop on its back, half
+                // under the ground, while its collider stood up). The root keeps the collider and WorldDresser's yaw.
+                var meshGo = new GameObject("Mesh");
+                meshGo.transform.SetParent(go.transform, false);
+                meshGo.transform.localPosition = src.localPosition;
+                meshGo.transform.localRotation = src.localRotation;
+                meshGo.transform.localScale = src.localScale;
+                meshGo.AddComponent<MeshFilter>().sharedMesh = mf.sharedMesh;
+                var r = meshGo.AddComponent<MeshRenderer>();
                 bool decal = e.kind == "decal";
                 r.sharedMaterial = e.name.Contains("Puddle") ? wet : decorMat;
                 r.shadowCastingMode = decal ? ShadowCastingMode.Off : ShadowCastingMode.On;
                 r.receiveShadows = true;
                 r.lightProbeUsage = LightProbeUsage.Off;
                 r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+                if (e.name == "Lamp") AddStreetLight(go.transform);
                 if (e.blocks && e.collider != null && e.collider.Length == 3)
                 {
                     // Own layer, so spawns can test "is this spot inside a car / wall?" (SpawnSafety).
@@ -258,6 +268,29 @@ namespace Survivor.EditorTools
             var dresser = new GameObject("Decor").AddComponent<WorldDresser>();
             dresser.transform.SetParent(game.transform, false);
             dresser.items = items.ToArray();
+        }
+
+        /// <summary>
+        /// A real pool of cold LED light under each street lamp (beauty pass 2026-11-27): the night street gets depth
+        /// and the hordes walk through light and shade. Spot pointed down from the lamp head (Lamp model: head 4.9 m up,
+        /// 1.56 m out on the arm), no shadows; one or two lamps are on screen at a time.
+        /// </summary>
+        public static Light AddStreetLight(Transform lamp)
+        {
+            var go = new GameObject("Street Light");
+            go.transform.SetParent(lamp, false);
+            go.transform.localPosition = new Vector3(0f, 4.75f, -1.56f);
+            go.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Spot;
+            l.spotAngle = 118f;
+            l.innerSpotAngle = 40f;
+            l.range = 11f;
+            l.intensity = 34f;
+            l.color = new Color(0.8f, 0.9f, 1f);
+            l.shadows = LightShadows.None;
+            l.renderMode = LightRenderMode.Auto;
+            return l;
         }
 
         /// <summary>The Six Towers (and the far skyline), kept north of the player deep in the fog: the menu

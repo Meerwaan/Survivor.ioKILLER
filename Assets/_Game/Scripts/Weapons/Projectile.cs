@@ -32,8 +32,78 @@ namespace Survivor
         /// <summary>Hit candidates scratch. Shared: only used inside Update, which never runs nested.</summary>
         static readonly List<Enemy> Candidates = new(32);
         TrailRenderer trail;
+        Renderer body;
+        Gradient soloGradient;
+        float soloTrailTime, soloTrailWidth;
+        bool tinted;
+        MaterialPropertyBlock tintBlock;
+        static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
+        static Gradient liveGradient;
+        static GradientColorKey[] liveColors;
+        static GradientAlphaKey[] liveAlphas;
 
-        void Awake() => trail = GetComponentInChildren<TrailRenderer>();
+        void Awake()
+        {
+            trail = GetComponentInChildren<TrailRenderer>();
+            foreach (var r in GetComponentsInChildren<Renderer>())
+                if (!(r is TrailRenderer))
+                {
+                    body = r;
+                    break;
+                }
+            if (trail)
+            {
+                soloGradient = trail.colorGradient;
+                soloTrailTime = trail.time;
+                soloTrailWidth = trail.widthMultiplier;
+            }
+        }
+
+        /// <summary>
+        /// Live (Docs/ModeLive.md 17): a candidate's bullet and its streak take the viewer's color, under the bloom, and the
+        /// streak shortens as the crowd grows: two dozen golden streaks were one yellow spray nobody could follow.
+        /// Anything else (solo, the Patron's side) gets its prefab look back (pooled bullets are shared).
+        /// </summary>
+        void ApplyOwnerLook()
+        {
+            if (LiveClarity.TryOwnerColor(attacker, out var owner))
+            {
+                var c = LiveClarity.Tint(owner);
+                if (trail)
+                {
+                    liveGradient ??= new Gradient();
+                    liveColors ??= new GradientColorKey[2];
+                    liveAlphas ??= new GradientAlphaKey[2];
+                    liveColors[0] = new GradientColorKey(c, 0f);
+                    liveColors[1] = new GradientColorKey(c, 1f);
+                    liveAlphas[0] = new GradientAlphaKey(0.8f, 0f);
+                    liveAlphas[1] = new GradientAlphaKey(0f, 1f);
+                    liveGradient.SetKeys(liveColors, liveAlphas);
+                    trail.colorGradient = liveGradient;
+                    float load = LiveClarity.Load;
+                    trail.time = soloTrailTime * Mathf.Lerp(1f, 0.6f, load);
+                    trail.widthMultiplier = soloTrailWidth * Mathf.Lerp(1f, 0.75f, load);
+                }
+                if (body)
+                {
+                    tintBlock ??= new MaterialPropertyBlock();
+                    body.GetPropertyBlock(tintBlock);
+                    tintBlock.SetColor(BaseColor, c);
+                    body.SetPropertyBlock(tintBlock);
+                }
+                tinted = true;
+                return;
+            }
+            if (!tinted) return;
+            tinted = false;
+            if (trail)
+            {
+                trail.colorGradient = soloGradient;
+                trail.time = soloTrailTime;
+                trail.widthMultiplier = soloTrailWidth;
+            }
+            if (body) body.SetPropertyBlock(null);
+        }
 
         public void Launch(Vector3 dir, float speed, float damage, int pierce, float knockback, float lifetime,
             int ricochet = 0, float explodeRadius = 0f, ItemTag tags = ItemTag.Balle, bool special = false, float poison = 0f)
@@ -53,6 +123,7 @@ namespace Survivor
             life = lifetime;
             alreadyHit.Clear();
             transform.localScale = special ? Vector3.one * 1.8f : Vector3.one;
+            if (LiveClarity.On || tinted) ApplyOwnerLook();
             if (trail) trail.Clear();
         }
 

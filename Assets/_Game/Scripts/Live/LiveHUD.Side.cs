@@ -12,7 +12,8 @@ namespace Survivor
     /// </summary>
     public partial class LiveHUD
     {
-        const float Top3ChipWidth = 312f, Top3ChipGap = 12f;
+        /// <summary>Three chips across the grid's width, 16 px apart.</summary>
+        const float Top3ChipGap = CardGap, Top3ChipWidth = (ContentWidth - 2f * Top3ChipGap) / 3f;
 
         class Top3Chip
         {
@@ -37,25 +38,27 @@ namespace Survivor
             {
                 var chip = new Top3Chip { root = Child(top3Root, "Place " + (i + 1), i * (Top3ChipWidth + Top3ChipGap), 0f, Top3ChipWidth, Top3Height) };
                 Glass(chip.root, Night, PlaceColors[i], Accent.Bottom, 10f, 3f);
+                // Medal at the card's padding line, the name after it, the kills big at the right end.
                 if (i == 0)
                 {
-                    chip.crown = Child(chip.root, "Crown", 8f, 4f, 38f, 38f);
+                    chip.crown = Child(chip.root, "Crown", Space.S, 4f, 36f, 36f);
                     var crown = UIKit.Image(chip.crown, BrandGold, CrownIcon);
                     crown.preserveAspect = true;
                     crown.raycastTarget = false;
                 }
                 else
                 {
-                    chip.badge = Child(chip.root, "Badge", 10f, 6f, 34f, 34f);
+                    chip.badge = Child(chip.root, "Badge", Space.S + 1f, 5f, 34f, 34f);
                     UIKit.Image(chip.badge, PlaceColors[i], UIKit.Circle).raycastTarget = false;
-                    var place = Txt(chip.badge, (i + 1).ToString(), UIKit.Display, 24, GoldInk, TextAnchor.MiddleCenter, false, false);
+                    var place = Txt(chip.badge, (i + 1).ToString(), UIKit.Display, TextSize.Min, GoldInk, TextAnchor.MiddleCenter, false, false);
                     UIKit.Stretch(place.rectTransform);
                 }
-                chip.name = TxtAt(chip.root, "", UIKit.Heading, 32, UIKit.Ink, TextAnchor.MiddleLeft, 54f, 0f, Top3ChipWidth - 54f - 104f, Top3Height);
+                const float nameLeft = Space.S + 36f + 12f, killsRoom = 116f;
+                chip.name = TxtAt(chip.root, "", UIKit.Heading, 30, UIKit.Ink, TextAnchor.MiddleLeft, nameLeft, 0f, Top3ChipWidth - nameLeft - killsRoom, Top3Height);
                 chip.name.supportRichText = false;
-                BestFit(chip.name, 20, 32);
-                Icon(chip.root, AimIcon, Caption, UIKit.Right, new Vector2(-80f, 0f), 24f).rectTransform.pivot = UIKit.Center;
-                chip.kills = TxtAt(chip.root, "", UIKit.Display, 38, UIKit.Ink, TextAnchor.MiddleRight, Top3ChipWidth - 76f, 0f, 64f, Top3Height);
+                BestFit(chip.name, TextSize.Min, 30);
+                Icon(chip.root, AimIcon, Caption, UIKit.Right, new Vector2(-96f, 0f), 24f).rectTransform.pivot = UIKit.Center;
+                chip.kills = TxtAt(chip.root, "", UIKit.Display, 36, UIKit.Ink, TextAnchor.MiddleRight, Top3ChipWidth - Space.S - 64f, 0f, 64f, Top3Height);
                 // Three digits do not fit the box at this size: never wrap ("116" read as "11" over "6").
                 chip.kills.horizontalOverflow = HorizontalWrapMode.Overflow;
                 chip.kills.verticalOverflow = VerticalWrapMode.Overflow;
@@ -99,7 +102,7 @@ namespace Survivor
                 {
                     chip.who = c;
                     chip.shownName = c.Viewer.name;
-                    chip.name.text = Short(SafeName(c.Viewer), 13);
+                    chip.name.text = Short(SafeName(c.Viewer), 11);
                     chip.name.color = ViewerColor(c.Viewer);
                 }
                 if (chip.shownKills != c.RoundKills)

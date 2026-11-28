@@ -39,6 +39,8 @@ namespace Survivor
         public int liveSkyStrikes = 1;
         [Tooltip("Bolt width x this in the live mode (two dozen candidates).")]
         public float liveBoltWidth = 0.7f;
+        [Tooltip("Height the evolved storm's sky strikes fall from in the live mode (14 m in solo crossed the whole screen).")]
+        public float liveStrikeHeight = 3.2f;
 
         public List<LevelStats> levels = new()
         {
@@ -130,7 +132,11 @@ namespace Survivor
                 var e = FindRandom(me, LiveOr(range, liveRange) + 4f);
                 if (!e) break;
                 Vector3 p = e.transform.position;
-                if (GameFX.Instance)
+                // Live: a short bolt from just above (Docs/ModeLive.md 17). Seen by the top-down camera, one from 14 m
+                // crossed the whole phone screen, the title and the HUD: a white slash nobody could place.
+                if (GameFX.Instance && LiveMode.Active)
+                    GameFX.Instance.Lightning(p + new Vector3(Random.Range(-0.6f, 0.6f), liveStrikeHeight, Random.Range(-0.4f, 0.4f)), p, StormColor, 0.3f, 0.2f);
+                else if (GameFX.Instance)
                     GameFX.Instance.Lightning(p + new Vector3(Random.Range(-2f, 2f), 14f, Random.Range(-1f, 1f)), p, StormColor, 0.45f, 0.25f);
                 Synergies.Explosion(p, evoStrikeRadius * Stats.areaMult, damage, 6f, new Color(0.6f, 0.7f, 1.6f), ItemTag.Electrique);
             }

@@ -38,6 +38,12 @@ namespace Survivor
             string name = SafeName(v);
             if (rank >= 4)
             {
+                // The set's monitor welcomes the regulars (17.2), the strip says it too; the card is the fallback.
+                if (MonitorMoment("ARRIVÉE", RankColors[rank], v, name, "", what, 4f))
+                {
+                    ArrivalLine($"{name}, {what}, est dans la salle", RankColors[rank], v);
+                    return;
+                }
                 EnqueueBig(new BigItem { line1 = name, line2 = what, line3 = "est dans la salle", color = RankColors[rank], seconds = 3f, who = name }, false);
                 return;
             }
@@ -52,6 +58,11 @@ namespace Survivor
             string name = SafeName(v);
             if (rank >= 4)
             {
+                if (MonitorMoment("BRAVO !", RankColors[rank], v, name, "DEVIENT", what, 4f))
+                {
+                    ArrivalLine($"{name} devient {what} !", RankColors[rank], v);
+                    return;
+                }
                 EnqueueBig(new BigItem { line1 = name, line2 = "DEVIENT " + what + " !", line3 = "", color = RankColors[rank], seconds = 3f, who = name }, false);
                 return;
             }

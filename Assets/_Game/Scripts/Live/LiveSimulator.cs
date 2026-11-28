@@ -243,18 +243,44 @@ namespace Survivor
             return new LiveUserInfo(Platform, "sim_" + counter, name);
         }
 
-        /// <summary>A random simulated viewer, or a new one with probability <paramref name="newChance"/> (or when there is none).</summary>
+        /// <summary>
+        /// A random simulated viewer who plays (has a candidate), or a new one with probability
+        /// <paramref name="newChance"/> (or when there is none) as long as the arena has room under
+        /// <see cref="autoTarget"/> + <see cref="midRoundExtra"/>: a test with 3 candidates stays at 3.
+        /// </summary>
         LiveUserInfo Someone(float newChance)
         {
-            SimViewers();
-            if (pick.Count == 0 || Random.value < newChance) return NewUser();
+            Players();
+            bool room = RoomForNew;
+            if (room && (pick.Count == 0 || Random.value < newChance)) return NewUser();
+            if (pick.Count == 0) SimViewers();
+            if (pick.Count == 0) return NewUser();
             return Info(pick[Random.Range(0, pick.Count)]);
+        }
+
+        /// <summary>A newcomer may still drop in (a gift or a follow from someone new makes them join).</summary>
+        bool RoomForNew
+        {
+            get
+            {
+                var round = LiveRound.Instance;
+                return !round || round.Total < autoTarget + (activity == Activity.Passive ? 0 : midRoundExtra);
+            }
+        }
+
+        /// <summary>The simulator's viewers who have a candidate right now.</summary>
+        void Players()
+        {
+            pick.Clear();
+            foreach (var v in LiveEvents.Viewers)
+                if (v.platform == Platform && Candidate.Of(v)) pick.Add(v);
         }
 
         /// <summary>Gifts come mostly from viewers already playing, sometimes from a newcomer (a gift makes them join).</summary>
         LiveUserInfo Giver() => Someone(0.25f);
 
-        void NewViewer() => LiveEvents.Comment(NewUser(), Comments[Random.Range(0, Comments.Length)]);
+        // Version 8: with the weapon rule on, a fake viewer signs up by naming a weapon (as a real one must).
+        void NewViewer() => LiveEvents.Comment(NewUser(), LiveRound.JoinByWeapon ? Candidate.Families[Random.Range(0, Candidate.Families.Length)] : Comments[Random.Range(0, Comments.Length)]);
 
         // ---------- Events ----------
 
@@ -281,7 +307,7 @@ namespace Survivor
         /// <summary>A simulated viewer who has a standing candidate and is not tapping already (a new one if there is none).</summary>
         LiveUserInfo Player()
         {
-            SimViewers();
+            Players();
             for (int i = pick.Count - 1; i >= 0; i--)
             {
                 var c = Candidate.Of(pick[i]);
@@ -383,9 +409,20 @@ namespace Survivor
         {
             if (Time.time < nextChat) return;
             nextChat = Next(Time.time, P.chatEvery);
-            SimViewers();
+            Players();
             if (pick.Count == 0) return;
-            LiveEvents.Comment(Info(pick[Random.Range(0, pick.Count)]), Comments[Random.Range(0, Comments.Length)]);
+            var who = pick[Random.Range(0, pick.Count)];
+            // Version 8 (LiveRivalry): now and then a viewer challenges another one ("duel @lea_92"), or asks for a revenge.
+            if (pick.Count >= 2 && Random.value < 0.06f)
+            {
+                var other = pick[Random.Range(0, pick.Count)];
+                if (other != who)
+                {
+                    LiveEvents.Comment(Info(who), Random.value < 0.2f ? "revanche !" : "duel @" + other.name);
+                    return;
+                }
+            }
+            LiveEvents.Comment(Info(who), Comments[Random.Range(0, Comments.Length)]);
         }
 
         /// <summary>A fake viewer's candidate fell: at this activity, they may write back in a few seconds (it brings it back).</summary>
@@ -440,7 +477,7 @@ namespace Survivor
             if (max <= 0f || t < nextLike) return;
             float interval = Random.Range(0.3f, 0.7f);
             nextLike = t + interval;
-            SimViewers();
+            Players();
             if (pick.Count == 0) return;
             float perSecond = max * (0.15f + 0.85f * Mathf.PerlinNoise(t * 0.03f, 0.37f));
             int taps = Mathf.RoundToInt(perSecond * interval * Random.Range(0.5f, 1.5f));

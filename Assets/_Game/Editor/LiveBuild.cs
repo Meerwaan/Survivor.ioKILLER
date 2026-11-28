@@ -10,14 +10,18 @@ namespace Survivor.EditorTools
     /// <summary>
     /// "Survivor > Live > Construire SURVIS.exe (Windows)": builds the live game as a Windows program in Builds/SURVIS.
     /// The build gets the SURVIS_LIVE define, so it opens straight into the live mode (Live/LiveMode.cs), in a portrait
-    /// window that TikTok LIVE Studio / OBS capture. Next to the .exe: survis_config.json (TikTok through TikFinity on)
-    /// and "LANCER LE LIVE.txt", the owner's checklist in French.
+    /// window titled "SURVIS" that TikTok LIVE Studio / OBS capture. Next to the .exe: survis_config.json (TikTok through
+    /// TikFinity on), "LANCER LE LIVE.txt" (the short version) and PremierLive.md (Docs/PremierLive.md, the full
+    /// checklist), both in French for the owner.
     /// </summary>
     static class LiveBuild
     {
         const string GameScene = "Assets/_Game/Scenes/Game.unity";
         const string Folder = "Builds/SURVIS";
         const string ExeName = "SURVIS.exe";
+        const string LiveProductName = "SURVIS";
+        /// <summary>The owner's checklist for a live (French), copied next to the .exe.</summary>
+        const string Checklist = "Assets/_Game/Docs/PremierLive.md";
 
         [MenuItem("Survivor/Live/Construire SURVIS.exe (Windows)", priority = 20)]
         static void BuildMenu()
@@ -45,12 +49,15 @@ namespace Survivor.EditorTools
             if (PlayerSettings.GetScriptingBackend(standalone) != ScriptingImplementation.Mono2x)
                 PlayerSettings.SetScriptingBackend(standalone, ScriptingImplementation.Mono2x);
 
-            // A portrait window that can be resized; LiveMode.FitWindow sizes it to the screen at start.
+            // A fixed portrait window; LiveMode.SetUpWindow sizes it to the screen at start (or to "windowHeight").
+            // Not resizable and no Alt+Enter: a maximized or fullscreen window on a landscape monitor is a landscape
+            // game, and the whole HUD is laid out for 9:16. Small at first so it fits any screen before that resize.
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.defaultIsNativeResolution = false;
-            PlayerSettings.defaultScreenWidth = 608;
-            PlayerSettings.defaultScreenHeight = 1080;
-            PlayerSettings.resizableWindow = true;
+            PlayerSettings.defaultScreenWidth = 540;
+            PlayerSettings.defaultScreenHeight = 960;
+            PlayerSettings.resizableWindow = false;
+            PlayerSettings.allowFullscreenSwitch = false;
             PlayerSettings.runInBackground = true;
             PlayerSettings.visibleInBackground = true;
             PlayerSettings.forceSingleInstance = true;
@@ -66,7 +73,20 @@ namespace Survivor.EditorTools
                 extraScriptingDefines = new[] { "SURVIS_LIVE" },
             };
 
-            var report = BuildPipeline.BuildPlayer(options);
+            // The program is called SURVIS: its window title (what TikTok LIVE Studio / OBS list in "window capture")
+            // and its data folder (AppData/LocalLow/<company>/SURVIS: the viewers' profiles, Player.log), apart from
+            // the editor's tests. Only for this build: the mobile game keeps its own name.
+            string productName = PlayerSettings.productName;
+            BuildReport report;
+            try
+            {
+                PlayerSettings.productName = LiveProductName;
+                report = BuildPipeline.BuildPlayer(options);
+            }
+            finally
+            {
+                PlayerSettings.productName = productName;
+            }
             var s = report.summary;
             if (s.result != BuildResult.Succeeded)
             {
@@ -76,6 +96,9 @@ namespace Survivor.EditorTools
 
             WriteConfig();
             File.WriteAllText(Path.Combine(Folder, "LANCER LE LIVE.txt"), Guide, new UTF8Encoding(true));
+            CopyChecklist();
+            // ANSI/OEM-safe text only (cmd.exe reads .cmd files in the console code page): no accents in it.
+            File.WriteAllText(Path.Combine(Folder, "LANCER_SANS_SURVEILLANCE.cmd"), UnattendedLauncher.Replace("\n", "\r\n"), new UTF8Encoding(false));
             Debug.Log($"[SURVIS] SURVIS.exe prêt : {Path.GetFullPath(Path.Combine(Folder, ExeName))} " +
                       $"({s.totalSize / (1024 * 1024)} Mo, {s.totalTime.TotalSeconds:0} s).");
             return report;
@@ -90,37 +113,80 @@ namespace Survivor.EditorTools
             File.WriteAllText(path, JsonUtility.ToJson(config, true), new UTF8Encoding(false));
         }
 
-        const string Guide =
-@"SURVIS — LANCER UN LIVE TIKTOK
-================================
+        /// <summary>Docs/PremierLive.md next to the .exe (overwritten: the doc in the project is the reference).</summary>
+        static void CopyChecklist()
+        {
+            try
+            {
+                if (File.Exists(Checklist)) File.Copy(Checklist, Path.Combine(Folder, "PremierLive.md"), true);
+            }
+            catch (IOException e)
+            {
+                Debug.LogWarning($"[SURVIS] PremierLive.md non copié : {e.Message}");
+            }
+        }
 
-AVANT LE LIVE (une seule fois)
-1. Installe TikFinity (gratuit, tikfinity.zerody.one) et connecte-le à ton compte TikTok.
-2. Dans survis_config.json (à côté de SURVIS.exe) : ""tiktok"": true et ""tiktokSource"": ""tikfinity"".
-   C'est déjà réglé comme ça. Pour Twitch : mets le nom de ta chaîne dans ""twitchChannel"".
+        /// <summary>
+        /// A live left running all day: if SURVIS.exe ever closes (crash), this relaunches it after 10 s and writes the time
+        /// in relances.log. Close this black window first to stop for good, then the game.
+        /// </summary>
+        const string UnattendedLauncher =
+@"@echo off
+title SURVIS - relance automatique (ferme CETTE fenetre pour arreter, puis le jeu)
+cd /d ""%~dp0""
+echo SURVIS tourne. Si le jeu se ferme tout seul, il est relance dans 10 secondes.
+echo Pour arreter : ferme d'abord cette fenetre, puis le jeu.
+:boucle
+echo %date% %time% lancement de SURVIS.exe>> relances.log
+start """" /wait SURVIS.exe
+echo %date% %time% SURVIS.exe s'est ferme, relance dans 10 s>> relances.log
+echo %time% SURVIS.exe s'est ferme. Relance dans 10 secondes (ferme cette fenetre pour annuler).
+rem ping, not timeout: timeout fails at once when the window has no keyboard input (started from a script).
+ping -n 11 127.0.0.1 >nul
+goto boucle
+";
+
+        const string Guide =
+@"SURVIS — LANCER UN LIVE TIKTOK (version courte : tout est dans PremierLive.md, à côté)
+=====================================================================================
+
+COMMENT ÇA MARCHE
+TikTok LIVE Studio diffuse l'image du jeu sur ton compte. TikFinity lit les commentaires, likes et cadeaux de ton
+live et les passe au jeu. Le jeu ne touche jamais à ton compte ni à ton mot de passe.
+
+UNE SEULE FOIS
+1. Installe l'application Windows TikFinity (gratuite) : https://tikfinity.zerody.one/app/
+   Crée ton compte TikFinity (e-mail ou Google), puis entre ton nom TikTok (le @pseudo de ton adresse tiktok.com/@...).
+2. survis_config.json (à côté de SURVIS.exe) : ""tiktok"": true et ""tiktokSource"": ""tikfinity"". Déjà réglé.
 
 À CHAQUE LIVE
-1. Ouvre TikTok LIVE Studio et lance ton live.
-2. Ouvre TikFinity : il doit afficher que ton live est connecté.
-3. Double-clique sur SURVIS.exe. La fenêtre s'ouvre en vertical, directement dans le jeu.
-4. Dans TikTok LIVE Studio : ajoute une source ""Capture de fenêtre"" -> SURVIS, en plein cadre vertical.
-5. Le jeu écrit en haut quand les vrais événements TikTok arrivent (commentaires, likes, cadeaux).
-6. Mets ton micro (et ta caméra en petit si tu veux) : TU dois être là et animer.
-   Un live qui tourne tout seul ne touche pas l'argent des cadeaux et peut être coupé par TikTok.
+1. Ouvre TikFinity, puis double-clique sur SURVIS.exe (fenêtre verticale « SURVIS »).
+2. TikTok LIVE Studio : source « Capture de fenêtre » -> SURVIS, étirée sur tout le cadre vertical.
+3. Lance le live, PUIS dans TikFinity clique sur « Connect to TikTok LIVE ».
+4. Depuis ton téléphone, écris « pompe » dans ton live : ton perso doit entrer dans l'arène.
+   En haut à gauche (caché par TikTok sur les téléphones) : « TikTok connecté », ou ce qui ne va pas.
+5. TU dois être là, au micro, et animer. Dis-le souvent : « écrivez pompe, machette, tesla ou revolver pour jouer ».
+   Les cadeaux sont un bonus, jamais une obligation.
+   Si personne n'arrive à s'inscrire : ""inscriptionParArme"": false dans survis_config.json, puis relance le jeu.
 
-TOUCHES (clic sur la fenêtre du jeu d'abord)
-F1        prendre / rendre le Patron (puis 1 à 4 : ses attaques)
+TOUCHES (clique d'abord sur la fenêtre du jeu ; sur un portable, parfois avec Fn)
+F1        prendre / rendre le Patron (puis 1 à 4 : ses attaques, elles ne partent plus toutes seules)
+F2        cacher / montrer le panneau opérateur (en haut à gauche)
 F3        horde géante
 F4        tout le monde debout
 F5        pause des manches
-F8        un faux spectateur (test)   Maj+F8 : dix
-F9        remplissage automatique de faux spectateurs (test)
+F6        passer au moment suivant (pas pendant le combat du Patron)
+F7        couper / remettre le son du jeu
+Ctrl+F12  MODE TEST : faux spectateurs (F8, F9, G, L...) ; relance le jeu avant le vrai live
 Alt+F4    quitter (les profils des spectateurs sont enregistrés)
 
 EN CAS DE PROBLÈME
-- Rien n'arrive de TikTok : vérifie que TikFinity est ouvert et connecté, puis relance SURVIS.exe.
-  Si ça ne marche toujours pas, essaie les ports 21214 à 21222 dans ""tikfinityUrl"".
-- Les profils des spectateurs sont dans %USERPROFILE%\AppData\LocalLow\ (dossier du jeu), fichier survis_profiles.json.
+- « TikFinity introuvable » : ouvre TikFinity. Le jeu réessaie tout seul, pas besoin de le relancer.
+- « TikFinity trouvé · en attente du live » : le live n'a pas commencé, TikFinity n'est pas branché dessus
+  (« Connect to TikTok LIVE »), ou personne n'a encore rien fait.
+- « LE JEU RAME » : ferme les programmes inutiles ; F5 met les manches en pause le temps que ça passe.
+- Le jeu fige : Alt+F4, relance SURVIS.exe (les profils sont gardés ; le score de la soirée repart à zéro).
+- Profils et journal : %USERPROFILE%\AppData\LocalLow\DefaultCompany\SURVIS\ (survis_profiles.json, Player.log).
 ";
     }
 }

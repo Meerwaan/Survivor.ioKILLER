@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Survivor.LiveSetArt
   setPieces: {fileID: 919132149155446097, guid: cba4415737eda1248a904f060d7707d2, type: 3}
   palette: {fileID: 2100000, guid: 0cd7c0d24ddd11047bcbc9bd33beed2f, type: 2}
+  patron: {fileID: 11400000, guid: ff38bb3205cb818428246f7d264ae160, type: 2}

@@ -19,12 +19,16 @@ namespace Survivor
     /// Map of the 1080x1920 canvas (y from the top):
     ///   0-280      TikTok's top bar. Only the operator's connection chip, in the corner.
     ///   280-328    the ticker strip (every phase).
-    ///   280-426    the alert overlay, a few seconds at a time (covers the strip and the scoreboard only).
-    ///   332-606    fight: scoreboard 332-422, Patron bar, the forecast / K.O. row (LiveHUD.Stakes), audimat, top 3,
-    ///              the Patron's line: ends above 610.
+    ///   284-424    the alert card, a few seconds at a time (covers the strip and the scoreboard only; the strip steps
+    ///              aside meanwhile). Never over the Patron's bar.
+    ///   332-604    fight: scoreboard 332-416, Patron bar, the forecast / K.O. row (LiveHUD.Stakes), audimat, top 3,
+    ///              the Patron's line, 8-16 px apart (LayoutFight): ends above 610.
     ///   634-1286   the candidates' band (LiveArena 33-67 %): only name tags and speech bubbles during the fight.
     ///   332-1000   inscriptions and COUPEZ menus (left column ends at 1000, right column at 1040).
     ///   1000+ left, 1140+ everywhere: TikTok's gift combos, comments and input bar. Nothing of ours.
+    ///   x > 960 from y 1100 to 1700: TikTok's buttons column (likes, comments, share). Nothing of ours either.
+    /// Every card sits on the same grid (LiveHUD.Style: 48 px side margins, 16 px between cards, 24 px inside), the
+    /// ticker strip alone runs edge to edge (its content on the grid too).
     /// Text is only rebuilt when the value behind it changes; the other live systems may still return defaults.
     /// The look (colors, type, plates, tags, motion, the stinger between two moments) is the SURVIS broadcast design
     /// system: LiveHUD.Style.cs, Docs/ModeLive.md 16. The arena around it is the TV set of LiveStage.
@@ -43,8 +47,13 @@ namespace Survivor
         /// <summary>TikTok's gift combos cover the left side from here; its comments everything from 1140.</summary>
         const float LeftSafeBottom = 1000f;
 
-        const float BoardLeft = 60f, BoardWidth = 960f, BoardHeight = 90f, RowGap = 5f;
-        const float PatronBarHeight = 44f, AudimatHeight = 30f, Top3Height = 46f, TauntHeight = 40f;
+        const float BoardLeft = Margin, BoardWidth = ContentWidth, BoardHeight = 84f;
+        const float PatronBarHeight = 40f, AudimatHeight = 28f, Top3Height = 44f, TauntHeight = 40f;
+        /// <summary>
+        /// The fight HUD's rows share the room left above <see cref="FightBottom"/>: 16 px between them when there is room
+        /// (the show), never less than 8 (the Patron's fight with everything on).
+        /// </summary>
+        const float FightBottom = 604f, FightGapMax = Space.S, FightGapMin = Space.XS;
 
         // ---------- Colors (the design system's tokens are in LiveHUD.Style.cs) ----------
 
@@ -78,6 +87,7 @@ namespace Survivor
             LiveEvents.Arrived += OnArrived;
             LiveEvents.ConnectionChanged += OnConnection;
             LiveProfiles.RankedUp += OnRankedUp;
+            LiveCommentator.Prompted += OnVoicePrompt;
         }
 
         void OnDestroy()
@@ -86,6 +96,7 @@ namespace Survivor
             LiveEvents.Arrived -= OnArrived;
             LiveEvents.ConnectionChanged -= OnConnection;
             LiveProfiles.RankedUp -= OnRankedUp;
+            LiveCommentator.Prompted -= OnVoicePrompt;
             Unhook();
             if (hookedGifts) hookedGifts.Alert -= OnGiftAlert;
             hookedGifts = null;
@@ -155,7 +166,7 @@ namespace Survivor
         int shownChat = -1, shownPatronWins = -1, shownSecs = -1, shownPhaseKey = -1, shownBossLevel = -1, shownBossPercent = -1;
         int fightLayoutKey = -1;
 
-        const float WingWidth = 322f, ScoreBoxWidth = 96f;
+        const float WingWidth = 328f, ScoreBoxWidth = 88f, BoardGap = Space.XS;
 
         void BuildFight()
         {
@@ -165,27 +176,28 @@ namespace Survivor
             fightGroup.alpha = 0f;
             fightGroup.blocksRaycasts = false;
 
-            // The scorebug: [LE CHAT | score] [phase / clock] [score | LE PATRON].
+            // The scorebug: [LE CHAT | score] [phase / clock] [score | LE PATRON], on the grid (48 to 1032).
             board = UIKit.Rect("Scoreboard", fightRoot);
             Box(board, BoardLeft, BlockTop, BoardWidth, BoardHeight);
+            SoftShadow(board, 16f, 0.4f, 6f);
 
             var chatWing = Child(board, "Chat", 0f, 0f, WingWidth, BoardHeight);
             Glass(chatWing, Night, Mint, Accent.Left, 12f, 6f);
-            var chatName = TxtAt(chatWing, "LE CHAT", UIKit.Display, 38, Mint, TextAnchor.MiddleLeft, 26f, 0f, WingWidth - ScoreBoxWidth - 34f,
-                BoardHeight, true);
-            BestFit(chatName, 26, 38);
+            float nameRoom = WingWidth - ScoreBoxWidth - CardPad - Space.S - 8f;
+            var chatName = TxtAt(chatWing, "LE CHAT", UIKit.Display, 36, Mint, TextAnchor.MiddleLeft, CardPad, 0f, nameRoom, BoardHeight, true);
+            BestFit(chatName, 28, 36);
             chatBox = Child(chatWing, "Score", WingWidth - ScoreBoxWidth - 8f, 8f, ScoreBoxWidth, BoardHeight - 16f);
             CenterPivot(chatBox);
             Solid(chatBox, Mint, 10f);
-            chatScore = Txt(chatBox, "0", UIKit.Display, 60, GoldInk, TextAnchor.MiddleCenter, false, false);
+            chatScore = Txt(chatBox, "0", UIKit.Display, 54, GoldInk, TextAnchor.MiddleCenter, false, false);
             UIKit.Stretch(chatScore.rectTransform);
 
-            float midW = BoardWidth - WingWidth * 2f - 16f;
-            var mid = Child(board, "Clock", WingWidth + 8f, 0f, midW, BoardHeight);
+            float midW = BoardWidth - WingWidth * 2f - BoardGap * 2f;
+            var mid = Child(board, "Clock", WingWidth + BoardGap, 0f, midW, BoardHeight);
             Glass(mid, Raised, BrandGold, Accent.Bottom, 12f, 4f);
-            phaseLabel = TxtAt(mid, "", UIKit.Display, 24, BrandGold, TextAnchor.MiddleCenter, 8f, 5f, midW - 16f, 28f, true, false);
-            BestFit(phaseLabel, 16, 24);
-            clock = TxtAt(mid, "", UIKit.Display, 58, UIKit.Ink, TextAnchor.MiddleCenter, 0f, 28f, midW, 58f);
+            phaseLabel = TxtAt(mid, "", UIKit.Display, TextSize.Min, BrandGold, TextAnchor.MiddleCenter, 8f, 4f, midW - 16f, 30f, true, false);
+            BestFit(phaseLabel, 20, TextSize.Min);
+            clock = TxtAt(mid, "", UIKit.Display, 52, UIKit.Ink, TextAnchor.MiddleCenter, 0f, 28f, midW, 54f);
             CenterPivot(clock.rectTransform);
 
             var patronWing = Child(board, "Patron", BoardWidth - WingWidth, 0f, WingWidth, BoardHeight);
@@ -195,22 +207,22 @@ namespace Survivor
             patronBox = Child(patronWing, "Score", 8f, 8f, ScoreBoxWidth, BoardHeight - 16f);
             CenterPivot(patronBox);
             Solid(patronBox, BrandGold, 10f);
-            patronScore = Txt(patronBox, "0", UIKit.Display, 60, GoldInk, TextAnchor.MiddleCenter, false, false);
+            patronScore = Txt(patronBox, "0", UIKit.Display, 54, GoldInk, TextAnchor.MiddleCenter, false, false);
             UIKit.Stretch(patronScore.rectTransform);
-            var patronName = TxtAt(patronWing, "LE PATRON", UIKit.Display, 38, BrandGold, TextAnchor.MiddleRight, ScoreBoxWidth + 16f, 0f,
-                WingWidth - ScoreBoxWidth - 42f, BoardHeight, true);
-            BestFit(patronName, 26, 38);
+            var patronName = TxtAt(patronWing, "LE PATRON", UIKit.Display, 36, BrandGold, TextAnchor.MiddleRight, ScoreBoxWidth + Space.S + 8f, 0f,
+                nameRoom, BoardHeight, true);
+            BestFit(patronName, 28, 36);
 
             // The Patron's health, in his phase: a gold tag with his level, then the bar (a white trail shows each hit).
             patronBar = UIKit.Rect("Patron Bar", fightRoot);
             Box(patronBar, BoardLeft, 0f, BoardWidth, PatronBarHeight);
-            var levelTag = Child(patronBar, "Level", 0f, 0f, 262f, PatronBarHeight);
+            var levelTag = Child(patronBar, "Level", 0f, 0f, 272f, PatronBarHeight);
             SlantPlate(levelTag, BrandGold);
-            patronBarLabel = Txt(levelTag, "LE PATRON", UIKit.Display, 26, GoldInk, TextAnchor.MiddleCenter, true, false);
+            patronBarLabel = Txt(levelTag, "LE PATRON", UIKit.Display, TextSize.Label, GoldInk, TextAnchor.MiddleCenter, true, false);
             UIKit.Stretch(patronBarLabel.rectTransform);
-            BestFit(patronBarLabel, 16, 26);
-            var track = Child(patronBar, "Track", 248f, 5f, BoardWidth - 248f, PatronBarHeight - 10f);
-            Solid(track, new Color(0.02f, 0.025f, 0.035f, 0.88f), 8f);
+            BestFit(patronBarLabel, 20, TextSize.Label);
+            var track = Child(patronBar, "Track", 256f, 5f, BoardWidth - 256f, PatronBarHeight - 10f);
+            Solid(track, new Color(0.02f, 0.025f, 0.035f, 0.9f), 8f);
             patronTrail = UIKit.Fill(track, new Color(1f, 0.96f, 0.86f, 0.9f), 4f);
             patronFill = UIKit.Fill(track, BrandGold, 4f);
             for (int i = 1; i < 4; i++)
@@ -227,9 +239,9 @@ namespace Survivor
             rimImg.type = Image.Type.Sliced;
             rimImg.pixelsPerUnitMultiplier = 2f;
             rimImg.raycastTarget = false;
-            patronBarPercent = Txt(track, "", UIKit.Display, 28, UIKit.Ink, TextAnchor.MiddleRight, false, true);
+            patronBarPercent = Txt(track, "", UIKit.Display, TextSize.Label, UIKit.Ink, TextAnchor.MiddleRight, false, true);
             UIKit.Stretch(patronBarPercent.rectTransform);
-            patronBarPercent.rectTransform.offsetMax = new Vector2(-16f, 0f);
+            patronBarPercent.rectTransform.offsetMax = new Vector2(-Space.S, 0f);
             var pctOutline = patronBarPercent.gameObject.AddComponent<UnityEngine.UI.Outline>();
             pctOutline.effectColor = new Color(0f, 0f, 0f, 0.7f);
             pctOutline.effectDistance = new Vector2(2f, -2f);
@@ -243,29 +255,36 @@ namespace Survivor
             // The Patron's lines as a lower third: a gold "LE PATRON" tag, the quote on a plate that fades out to the right.
             tauntRoot = UIKit.Rect("Taunt", fightRoot);
             Box(tauntRoot, BoardLeft, 0f, BoardWidth, TauntHeight);
-            var quotePlate = Child(tauntRoot, "Plate", 120f, 3f, BoardWidth - 120f, TauntHeight - 6f);
-            UIKit.Image(quotePlate, new Color(Night.r, Night.g, Night.b, 0.92f), UIKit.FadeRightSprite).raycastTarget = false;
-            var who = Tag(tauntRoot, "LE PATRON", BrandGold, GoldInk, 0f, 2f, TauntHeight - 4f, 22);
+            var quotePlate = Child(tauntRoot, "Plate", 120f, 2f, BoardWidth - 120f, TauntHeight - 4f);
+            UIKit.Image(quotePlate, new Color(Night.r, Night.g, Night.b, 0.94f), UIKit.FadeRightSprite).raycastTarget = false;
+            var who = Tag(tauntRoot, Tracked("LE PATRON"), BrandGold, GoldInk, 0f, 2f, TauntHeight - 4f, TextSize.Min);
             float tagW = ((RectTransform)who.transform.parent).sizeDelta.x;
-            taunt = TxtAt(tauntRoot, "", UIKit.BodyBold, 32, UIKit.Ink, TextAnchor.MiddleLeft, tagW + 14f, 0f, BoardWidth - tagW - 20f, TauntHeight,
-                true);
-            BestFit(taunt, 22, 32);
+            taunt = TxtAt(tauntRoot, "", UIKit.BodyBold, 30, UIKit.Ink, TextAnchor.MiddleLeft, tagW + Space.S, 0f, BoardWidth - tagW - CardPad - Space.S,
+                TauntHeight, true);
+            BestFit(taunt, TextSize.Min, 30);
             taunt.supportRichText = false;
             tauntGroup = tauntRoot.gameObject.AddComponent<CanvasGroup>();
             tauntGroup.alpha = 0f;
 
             // The Patron's attack callouts ("LARGAGE !"): a red slanted alert, centered, sized to its word.
             calloutRoot = UIKit.Rect("Callout", fightRoot);
-            Box(calloutRoot, 340f, 0f, 400f, TauntHeight + 6f);
+            Box(calloutRoot, 340f, 0f, 400f, CalloutHeight);
             SlantPlate(calloutRoot, Danger);
-            callout = Txt(calloutRoot, "", UIKit.Display, 38, Color.white, TextAnchor.MiddleCenter, true, false);
+            callout = Txt(calloutRoot, "", UIKit.Display, 36, Color.white, TextAnchor.MiddleCenter, true, false);
             UIKit.Stretch(callout.rectTransform);
             callout.horizontalOverflow = HorizontalWrapMode.Overflow;
             calloutGroup = calloutRoot.gameObject.AddComponent<CanvasGroup>();
             calloutGroup.alpha = 0f;
 
+            fightRows = new[] { patronBar, forecastRoot, audimatRoot, top3Root, tauntRoot, calloutRoot };
             fightRoot.gameObject.SetActive(false);
         }
+
+        const float CalloutHeight = 46f;
+        /// <summary>The rows under the scoreboard, in order: <see cref="fightRowTop"/> holds where each one goes.</summary>
+        RectTransform[] fightRows;
+        readonly float[] fightRowTop = new float[6];
+        const int RowBar = 0, RowForecast = 1, RowAudimat = 2, RowTop3 = 3, RowTaunt = 4, RowCallout = 5;
 
         /// <summary>A placed rect gets a centered pivot (it pops and beats from its middle) without moving.</summary>
         static void CenterPivot(RectTransform r)
@@ -277,45 +296,67 @@ namespace Survivor
         }
 
         /// <summary>
-        /// Stacks the rows under the scoreboard: the ones that are off take no room. The show with everything on (the
-        /// K.O. row, a top 3, a line) ends at y 601. The Patron's phase adds his bar and the forecast: there the Patron's
-        /// lines go to the ticker while a top 3 shows, and his attack callouts take the top 3's place for a moment, so the
-        /// block still ends at y 606, above the candidates' band.
+        /// Stacks the rows under the scoreboard: the ones that are off take no room, the others share the room left above
+        /// y 604 (16 px between rows in the show, 8-10 in the Patron's fight with everything on). The Patron's phase adds his
+        /// bar and the forecast: there the Patron's lines go to the ticker while a top 3 shows, and his attack callouts take
+        /// the top 3's place for a moment, so the block always ends above the candidates' band. Rows glide to their new
+        /// place (<see cref="GlideFightRows"/>) instead of jumping when one comes or goes.
         /// </summary>
         void LayoutFight(bool boss, bool forecast, bool audimat, bool top3)
         {
             int key = (boss ? 1 : 0) | (audimat ? 2 : 0) | (top3 ? 4 : 0) | (forecast ? 8 : 0);
             if (key == fightLayoutKey) return;
             fightLayoutKey = key;
-            float y = BlockTop + BoardHeight + RowGap;
-            patronBar.gameObject.SetActive(boss);
-            if (boss)
-            {
-                SetTop(patronBar, y);
-                y += PatronBarHeight + RowGap;
-            }
-            forecastRoot.gameObject.SetActive(forecast);
-            if (forecast)
-            {
-                SetTop(forecastRoot, y);
-                y += ForecastHeight + RowGap;
-            }
-            audimatRoot.gameObject.SetActive(audimat);
-            if (audimat)
-            {
-                SetTop(audimatRoot, y);
-                y += AudimatHeight + RowGap;
-            }
-            top3Root.gameObject.SetActive(top3);
             calloutOverTop3 = top3 && boss && forecast;
-            if (top3)
+            bool tauntRow = !calloutOverTop3;
+
+            int rows = 0;
+            float used = BoardHeight;
+            if (boss) { used += PatronBarHeight; rows++; }
+            if (forecast) { used += ForecastHeight; rows++; }
+            if (audimat) { used += AudimatHeight; rows++; }
+            if (top3) { used += Top3Height; rows++; }
+            if (tauntRow) { used += TauntHeight; rows++; }
+            float gap = rows == 0 ? FightGapMax : Mathf.Clamp((FightBottom - BlockTop - used) / rows, FightGapMin, FightGapMax);
+
+            float y = BlockTop + BoardHeight + gap;
+            PlaceFightRow(RowBar, boss, ref y, PatronBarHeight, gap);
+            PlaceFightRow(RowForecast, forecast, ref y, ForecastHeight, gap);
+            PlaceFightRow(RowAudimat, audimat, ref y, AudimatHeight, gap);
+            float top3Y = y;
+            PlaceFightRow(RowTop3, top3, ref y, Top3Height, gap);
+            fightRowTop[RowTaunt] = y;
+            fightRowTop[RowCallout] = calloutOverTop3 ? top3Y + (Top3Height - CalloutHeight) * 0.5f : y + (TauntHeight - CalloutHeight) * 0.5f;
+        }
+
+        void PlaceFightRow(int row, bool on, ref float y, float height, float gap)
+        {
+            var r = fightRows[row];
+            bool was = r.gameObject.activeSelf;
+            r.gameObject.SetActive(on);
+            if (!on) return;
+            fightRowTop[row] = y;
+            // A row that just appeared starts at its place (only the rows already there glide).
+            if (!was) SetTop(r, y);
+            y += height + gap;
+        }
+
+        /// <summary>Each row eases toward its place (about 0.2 s).</summary>
+        void GlideFightRows()
+        {
+            float k = 1f - Mathf.Exp(-Time.unscaledDeltaTime * 16f);
+            for (int i = 0; i < fightRows.Length; i++)
             {
-                SetTop(top3Root, y);
-                if (!calloutOverTop3) y += Top3Height + RowGap - 1f;
-                else y += (Top3Height - TauntHeight) * 0.5f;
+                var r = fightRows[i];
+                if (!r || !r.gameObject.activeSelf) continue;
+                float y = -r.anchoredPosition.y, target = fightRowTop[i];
+                if (Mathf.Abs(y - target) < 0.25f)
+                {
+                    if (!Mathf.Approximately(y, target)) SetTop(r, target);
+                    continue;
+                }
+                SetTop(r, Mathf.Lerp(y, target, k));
             }
-            SetTop(tauntRoot, y);
-            SetTop(calloutRoot, y - 3f);
         }
 
         /// <summary>The Patron's phase with a top 3: his callouts take the top 3's row for a moment (it fades under them).</summary>
@@ -346,9 +387,9 @@ namespace Survivor
             if (phaseKey != shownPhaseKey)
             {
                 shownPhaseKey = phaseKey;
-                string name = round.Phase == LivePhase.Patron ? "LE PATRON EST LÀ" : "LE SHOW";
-                if (round.Paused) phaseLabel.text = "PAUSE";
-                else phaseLabel.text = round.ManualPatron ? name + " · EN DIRECT" : name;
+                // Short caps labels, letter-spaced: one idea, readable on a phone.
+                string name = round.Phase == LivePhase.Patron ? (round.ManualPatron ? "PATRON EN DIRECT" : "LE PATRON EST LÀ") : "LE SHOW";
+                phaseLabel.text = Tracked(round.Paused ? "PAUSE" : name);
                 phaseLabel.color = round.Paused || round.ManualPatron ? Danger : BrandGold;
             }
 
@@ -361,8 +402,8 @@ namespace Survivor
                 clock.color = hurry ? Danger : UIKit.Ink;
                 if (hurry) clockPulse = now;
             }
-            // The Patron's last 10 seconds: the clock beats.
-            SetScale(clock.rectTransform, hurry ? Beat(now - clockPulse, 0.18f) : 1f);
+            // The Patron's last 10 seconds: the clock turns red and nods once a second (small: text that jumps can't be read).
+            SetScale(clock.rectTransform, hurry ? Beat(now - clockPulse, 0.05f) : 1f);
 
             bool boss = round.Phase == LivePhase.Patron && round.PatronAlive;
             if (boss)
@@ -381,7 +422,7 @@ namespace Survivor
                 if (round.PatronLevel != shownBossLevel)
                 {
                     shownBossLevel = round.PatronLevel;
-                    patronBarLabel.text = $"LE PATRON  NIV. {shownBossLevel}";
+                    patronBarLabel.text = $"PATRON  NIV. {shownBossLevel}";
                 }
                 int percent = Mathf.CeilToInt(hp * 100f);
                 if (percent != shownBossPercent)
@@ -400,15 +441,19 @@ namespace Survivor
             UpdateAudimat(now);
             int down = round.DownCount;
             LayoutFight(boss, ForecastVisible(round, boss, down), AudimatVisible(round), top3Count > 0);
+            GlideFightRows();
             UpdateForecast(round, now, boss, down);
 
             float cl = calloutUntil - now, tl = tauntUntil - now;
             float calloutAlpha = cl <= 0f ? 0f : Mathf.Clamp01(cl / 0.4f);
             calloutGroup.alpha = calloutAlpha;
             SetScale(calloutRoot, cl > 0f ? Mathf.LerpUnclamped(0.6f, 1f, EaseOutBack(Mathf.Clamp01((1.6f - cl) / 0.25f))) : 1f);
-            tauntGroup.alpha = tl <= 0f ? 0f : Mathf.Clamp01(tl / 0.6f) * (1f - calloutAlpha) * Mathf.Clamp01((4.5f - tl) / 0.25f);
+            // B8 (28/11, final check): what the callout covers (his line, the top 3) comes back only once it is gone. The
+            // cross-fade of its last 0.4 s drew the two texts over each other ("LA8GA2E!" on the top 3).
+            float uncovered = cl > 0f ? 0f : Mathf.Clamp01(-cl / 0.25f);
+            tauntGroup.alpha = tl <= 0f ? 0f : Mathf.Clamp01(tl / 0.6f) * uncovered * Mathf.Clamp01((4.5f - tl) / 0.25f);
             if (calloutOverTop3) tauntGroup.alpha = 0f; // his lines are on the ticker meanwhile (ShowTaunt)
-            if (top3Group) top3Group.alpha = calloutOverTop3 ? 1f - calloutAlpha : 1f;
+            if (top3Group) top3Group.alpha = calloutOverTop3 ? uncovered : 1f;
         }
 
         // ---------- Events from the round ----------

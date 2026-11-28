@@ -4,7 +4,7 @@ using UnityEngine.UI;
 namespace Survivor
 {
     /// <summary>
-    /// The stakes, always in sight (version 6, Docs/ModeLive.md 17): "if we don't act, we lose". One row of the fight HUD,
+    /// The stakes, always in sight (version 6, Docs/ModeLive.md 18): "if we don't act, we lose". One row of the fight HUD,
     /// right under the Patron's bar, says where the fight is going at the chat's current pace:
     ///   while he is measured   SANS VOS LIKES, IL GAGNE — TAPOTEZ !                     pink, the tap icon
     ///   he falls in time       À CE RYTHME : IL TOMBE !                                 mint
@@ -18,7 +18,7 @@ namespace Survivor
     /// </summary>
     public partial class LiveHUD
     {
-        const float ForecastHeight = 44f;
+        const float ForecastHeight = 40f;
         const int StakeMeasuring = 0, StakeFalls = 1, StakeClose = 2, StakeEscapes = 3, StakeAllDown = 4, StakeShowDown = 5;
 
         RectTransform forecastRoot, forecastIconRoot;
@@ -38,16 +38,16 @@ namespace Survivor
             UIKit.Stretch(wash);
             forecastWash = UIKit.Image(wash, new Color(1f, 1f, 1f, 0f), UIKit.FadeRightSprite);
             forecastWash.raycastTarget = false;
-            var accent = Child(forecastRoot, "Accent", 0f, 8f, 7f, ForecastHeight - 16f);
+            var accent = Child(forecastRoot, "Accent", 0f, 8f, 6f, ForecastHeight - 16f);
             forecastAccent = UIKit.Image(accent, Mint);
             forecastAccent.raycastTarget = false;
 
-            forecastText = TxtAt(forecastRoot, "", UIKit.Display, 34, UIKit.Ink, TextAnchor.MiddleCenter, 20f, 0f, BoardWidth - 96f, ForecastHeight,
-                true);
+            forecastText = TxtAt(forecastRoot, "", UIKit.Display, 32, UIKit.Ink, TextAnchor.MiddleCenter, CardPad, 0f, BoardWidth - CardPad - 80f,
+                ForecastHeight, true);
             forecastText.horizontalOverflow = HorizontalWrapMode.Overflow;
             CenterPivot(forecastText.rectTransform);
 
-            forecastIconRoot = Child(forecastRoot, "Icon", BoardWidth - 62f, 3f, 38f, 38f);
+            forecastIconRoot = Child(forecastRoot, "Icon", BoardWidth - CardPad - 34f, 3f, 34f, 34f);
             CenterPivot(forecastIconRoot);
             forecastIcon = UIKit.Image(forecastIconRoot, LikeColor, TapIcon);
             forecastIcon.preserveAspect = true;
@@ -134,14 +134,16 @@ namespace Survivor
                     beat = 1f;
                     break;
             }
-            // Each new verdict lands with a pop.
+            // Owner, 27/11: "les vibrations font qu'on n'arrive pas à lire les textes". The words and the icon keep a
+            // steady size (Docs/ModeLive.md 17): only the color wash pulses. A new verdict still lands with one pop.
+            beat = 1f;
             float since = now - stakeSince;
             if (since < 0.35f) beat *= Mathf.LerpUnclamped(0.8f, 1f, EaseOutBack(Mathf.Clamp01(since / 0.3f)));
             var wc = forecastWash.color;
             wc.a = wash;
             forecastWash.color = wc;
             SetScale(forecastText.rectTransform, beat);
-            if (forecastIconRoot.gameObject.activeSelf) SetScale(forecastIconRoot, 1f + 0.15f * pulse);
+            if (forecastIconRoot.gameObject.activeSelf) SetScale(forecastIconRoot, 1f);
         }
 
         void DrawStake(int state, bool write, int secs, int count)
@@ -185,11 +187,11 @@ namespace Survivor
             var wc = main;
             wc.a = forecastWash.color.a;
             forecastWash.color = wc;
-            // One line always: smaller type rather than spilling out of the plate.
-            float room = BoardWidth - 110f;
-            int size = 34;
+            // One line always: smaller type rather than spilling out of the plate (never under the type floor).
+            float room = BoardWidth - CardPad - 96f;
+            int size = 32;
             forecastText.fontSize = size;
-            while (size > 24 && forecastText.preferredWidth > room)
+            while (size > TextSize.Min && forecastText.preferredWidth > room)
             {
                 size -= 2;
                 forecastText.fontSize = size;

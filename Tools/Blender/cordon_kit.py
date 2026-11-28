@@ -182,7 +182,10 @@ def build_palette_image(save=True):
             "metal": (0.025, 0.045), "concrete": (0.045, 0.07), "wood": (0.03, 0.06), "rubber": (0.018, 0.03),
             "fur": (0.045, 0.06), "paper": (0.02, 0.04), "mud": (0.04, 0.1), "glass": (0.008, 0.02), "emissive": (0.005, 0.03),
         }[kind]
-        shade = 1.0 + n * k[0] + low * k[1]
+        # Every face samples its OWN random window of the swatch (cell_uv): strong blotches made neighboring faces
+        # differ in brightness = a patchwork / pixel mosaic on big models. Blotches are kept faint (x0.3); the grime
+        # and wear come from the baked vertex colors instead.
+        shade = 1.0 + n * k[0] + low * (k[1] * 0.3)
         if kind == "cloth":
             shade += 0.012 * np.sin(yy * 1.6)  # weave
         elif kind == "wood":

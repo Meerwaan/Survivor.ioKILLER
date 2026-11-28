@@ -4,7 +4,7 @@ namespace Survivor
 {
     /// <summary>
     /// What the live mode's TV set is built from (Docs/ModeLive.md 16): the Blender set pieces (Art/Props/LiveSet.fbx,
-    /// made by Tools/Blender/assets/live_set.py) and the shared palette material. One small asset in Resources
+    /// made by Tools/Blender/assets/live_set.py), the shared palette material and the Patron's own enemy type. One small asset in Resources
     /// (Resources/Live/LiveSetArt.asset, kept up to date by Editor/LiveSetArtSetup.cs), so the runtime set builder
     /// (<see cref="LiveStage"/>) finds them in the editor and in SURVIS.exe without touching the Game scene.
     /// </summary>
@@ -16,6 +16,9 @@ namespace Survivor
         public GameObject setPieces;
         [Tooltip("The shared palette material (Art/Materials/M_Cordon).")]
         public Material palette;
+        [Tooltip("Le Patron (Data/Patron.asset): Konrad Vell in his REGEN exoskeleton (Art/Characters/Patron.fbx, made by " +
+                 "Tools/Blender/assets/patron.py) with the solo boss's numbers. Empty = the live uses the solo boss (the Boucher).")]
+        public EnemyData patron;
 
         static LiveSetArt cached;
 

@@ -228,6 +228,7 @@ namespace Survivor
                     patronHit = true;
                     Vector3 pp = round.Patron.transform.position;
                     DamagePatron(LaserPatronShare, p);
+                    using (LiveClarity.Major()) // a gift's spectacle: drawn in full (never across a yield)
                     if (fx)
                     {
                         fx.Flash(pp + Vector3.up * 1.2f, 2.2f, color * 2f, 0.16f);
@@ -236,6 +237,7 @@ namespace Survivor
                     Shake(0.25f);
                 }
 
+                using (LiveClarity.Major())
                 if (fx)
                 {
                     if (t >= nextFlash)
@@ -382,6 +384,7 @@ namespace Survivor
         void Boom(Vector3 at, float radius, Color color)
         {
             var fx = GameFX.Instance;
+            using (LiveClarity.Major())
             if (fx)
             {
                 fx.Flash(at + Vector3.up * 0.6f, radius * 0.6f, color * 1.8f, 0.12f);
@@ -422,7 +425,8 @@ namespace Survivor
                 if (fx && t >= nextSpark)
                 {
                     nextSpark = t + 0.1f;
-                    fx.Sparks(center + Vector3.up, gold * 2f, 8, 1.4f);
+                    using (LiveClarity.Major())
+                        fx.Sparks(center + Vector3.up, gold * 2f, 8, 1.4f);
                 }
                 yield return null;
             }
@@ -431,6 +435,7 @@ namespace Survivor
             Shake(0.5f);
             SFX.Play(SfxId.Explosion, 1f, 0.6f);
             SFX.Play(SfxId.Success, 1f);
+            using (LiveClarity.Major())
             if (fx)
             {
                 fx.Flash(center + Vector3.up, 2.4f, gold * 1.6f, 0.16f);
@@ -441,6 +446,7 @@ namespace Survivor
             {
                 Vector3 at = round.Patron.transform.position;
                 DamagePatron(StarPatronShare, center);
+                using (LiveClarity.Major())
                 if (fx)
                 {
                     fx.Flash(at + Vector3.up * 1.2f, 2.4f, gold * 2f, 0.16f);

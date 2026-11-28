@@ -19,9 +19,9 @@ namespace Survivor
     /// enemies' health follows the damage the chat really deals (boosts divided out), so each one takes a few seconds of
     /// fire instead of dying as it arrives. The candidates' weapons only aim at what the viewers can see (LiveArena.OnStage).
     ///
-    /// Version 6 (Docs/ModeLive.md 17): THE CHAT MAKES THE WIN. The Patron is measured a few seconds after his landing
-    /// (the chat's own damage, boosts divided out), then armored so that this unboosted chat would need 1.25x the time
-    /// left (+0.04 per level): a chat that only watches loses. What wins is what the viewers do: likes (tap boost, the
+    /// Version 6 (Docs/ModeLive.md 18): THE CHAT MAKES THE WIN. The Patron is measured a few seconds after his landing
+    /// (the chat's own damage, boosts divided out), then armored so that this unboosted chat would need 1.2x the time
+    /// left (+0.05 per level): a chat that only watches loses. What wins is what the viewers do: likes (tap boost, the
     /// audimat), comments (a K.O. candidate gets back up when its viewer writes, a standing one heals), gifts (boosts and
     /// spectacles, 25 % of his health at most). The HUD shows the forecast ("À CE RYTHME : IL TOMBE / IL S'EN SORT").
     /// No hidden rubber band any more: a chat win raises the Patron's level by one (record of the night), a loss lowers it.
@@ -34,7 +34,11 @@ namespace Survivor
         public static LiveRound Instance { get; private set; }
 
         [Header("Durations (s)")]
-        public float inscriptionsTime = 10f;
+        [Tooltip("28/11 (owner): 10 s was too short for a viewer who just landed to read the rules and write a weapon.")]
+        public float inscriptionsTime = 20f;
+        [Tooltip("The first viewer to join an empty arena gets at least this long before the show (B3, 28/11: with TikTok's " +
+                 "2-10 s delay, a show starting 2 s after the first join meant nobody saw the INSCRITS list nor a countdown).")]
+        public float firstJoinWindow = 25f;
         public float showTime = 60f;
         public float patronTime = 45f;
         [Tooltip("The result, then the recap (podium, awards, sponsors): 10 s (spec 14.4).")]
@@ -50,6 +54,10 @@ namespace Survivor
         [Tooltip("When viewers wait for a spot, candidates whose viewer did nothing (comment, like, gift) for this long " +
                  "give theirs up at the next inscriptions. Their next comment brings them back.")]
         public float idleSeconds = 120f;
+        [Tooltip("TikTok never says when a viewer leaves: a candidate whose viewer did nothing (comment, like, gift, " +
+                 "opening the live) during the whole round just played is taken off at the next inscriptions, room or not " +
+                 "(28/11: a viewer gone stayed on screen forever). Their next comment brings them back.")]
+        public bool retireSilentAfterRound = true;
         [Tooltip("Seconds the chat gets to write when the whole chat is K.O. (a comment then brings its candidate back at " +
                  "once, without the usual wait) before the Patron wins.")]
         public float allDownGrace = 7f;
@@ -111,8 +119,9 @@ namespace Survivor
         [Range(0f, 1f)] public float crownedFocus = 0.4f;
 
         [Header("Le Patron")]
-        [Tooltip("Body size of the Patron (a candidate is 1): he is found at a glance.")]
-        public float patronScale = 1.9f;
+        [Tooltip("Body size of the Patron (x his model, built 3.1 m tall): 1.45 = about 4.5 m, 2.2 times a candidate. At 1.9 " +
+                 "(5.9 m) his head reached the HUD and the tilted view stretched him into a dark mass (owner, 28/11).")]
+        public float patronScale = 1.45f;
         [Tooltip("His hit and contact radius grows less than his body (the band is narrow).")]
         public float patronHitScale = 1.5f;
         [Tooltip("His walking speed x the boss body's (bigger steps).")]
@@ -121,12 +130,18 @@ namespace Survivor
         public float patronDropHeight = 20f;
         [Tooltip("Version 6, the heart of it: once measured, his health lasts THIS x the time left against the chat's own " +
                  "damage (nobody boosted, nobody falling). Above 1, a chat that only watches loses; the likes, the comments " +
-                 "(comebacks, heals) and the gifts are what bring him down.")]
-        public float patronHardness = 1.25f;
+                 "(comebacks, heals) and the gifts are what bring him down. The K.O.s weigh on top of it: a chat that does " +
+                 "nothing has about half its candidates down during his fight.")]
+        public float patronHardness = 1.2f;
         [Tooltip("More per Patron level (the visible progression: +1 level per chat win, -1 per loss).")]
-        public float patronHardnessPerLevel = 0.04f;
+        public float patronHardnessPerLevel = 0.05f;
         [Tooltip("Never more than this, whatever the level.")]
-        public float patronHardnessMax = 1.7f;
+        public float patronHardnessMax = 2f;
+        [Tooltip("x the hardness for a round with ONE candidate, rising to x1 at smallCrowdUpTo candidates (28/11: a small " +
+                 "live lost every round at level 1 and the newcomers left). 1 candidate at level 1 = 1.2 x 0.75 = 0.9: one who " +
+                 "stays up wins; the level then climbs until the taps and comments are needed again.")]
+        [Range(0.5f, 1f)] public float smallCrowdEase = 0.75f;
+        public int smallCrowdUpTo = 6;
         [Tooltip("First guess of (damage per second on the Patron) / (damage per second on the show's enemies) for one " +
                  "candidate (he is one target, the adds pull some of the fire). Learnt after every fight.")]
         public float patronShowRatio = 0.4f;
@@ -186,7 +201,11 @@ namespace Survivor
         /// From his level only (version 6: no hidden rubber band); kept under its old name for older readers.
         /// </summary>
         public float PatronToughness => PatronHardness;
-        public float PatronHardness => Mathf.Min(patronHardnessMax, patronHardness + patronHardnessPerLevel * (PatronLevel - 1));
+        public float PatronHardness => Mathf.Min(patronHardnessMax, patronHardness + patronHardnessPerLevel * (PatronLevel - 1)) * SmallCrowdFactor;
+
+        /// <summary>x the hardness for a small round (<see cref="smallCrowdEase"/> with one candidate, 1 from <see cref="smallCrowdUpTo"/>).</summary>
+        float SmallCrowdFactor => smallCrowdUpTo <= 1 ? 1f
+            : Mathf.Lerp(smallCrowdEase, 1f, Mathf.Clamp01((Total - 1f) / (smallCrowdUpTo - 1f)));
 
         // ---------- The stakes on screen (version 6) — read by LiveHUD ----------
 
@@ -381,6 +400,8 @@ namespace Survivor
         {
             if (Instance == this) Instance = null;
             Dangers.Clear();
+            if (patronLook) Destroy(patronLook);
+            if (patronWindupLook) Destroy(patronWindupLook);
         }
 
         void OnEnable()
@@ -392,10 +413,20 @@ namespace Survivor
             LiveEvents.Joined += OnJoined;
             LiveEvents.Commented += OnCommented;
             LiveEvents.Gifted += OnGifted;
+            // Version 8 (Docs/ModeLive.md 20): to play, a viewer names a weapon ("pompe", "je prends le revolver", "🔪").
+            var config = LiveConfig.Current;
+            LiveEvents.JoinByComment = config == null || config.inscriptionParArme ? NamesWeapon : null;
         }
+
+        /// <summary>The first message signs up only when it names a weapon (anywhere in it).</summary>
+        static bool NamesWeapon(LiveViewer viewer, string text) => Candidate.FindFamily(text) != null;
+
+        /// <summary>The weapon rule is on: the HUD says "ÉCRIS TON ARME" instead of "ÉCRIS DANS LE CHAT".</summary>
+        public static bool JoinByWeapon => LiveConfig.Current == null || LiveConfig.Current.inscriptionParArme;
 
         void OnDisable()
         {
+            if (LiveEvents.JoinByComment == (Func<LiveViewer, string, bool>)NamesWeapon) LiveEvents.JoinByComment = null;
             Combat.KilledBy -= OnKilledBy;
             Enemy.DamagedBy -= OnDamagedBy;
             Candidate.Fell -= OnFell;
@@ -512,6 +543,13 @@ namespace Survivor
             switch (Phase)
             {
                 case LivePhase.Inscriptions:
+                    // The first one into an empty arena: a real window, so they see their name in INSCRITS and the
+                    // countdown, and the next ones (TikTok's delay) get in too.
+                    if (Total > 0 && inscribedAtStart == 0)
+                    {
+                        inscribedAtStart = Total;
+                        TimeLeft = Mathf.Max(TimeLeft, firstJoinWindow);
+                    }
                     if (TimeLeft <= 0f)
                     {
                         if (Total == 0) TimeLeft = 2f; // nobody yet: hold the inscriptions open
@@ -535,6 +573,16 @@ namespace Survivor
                     if (TimeLeft <= 0f) BeginInscriptions();
                     break;
             }
+        }
+
+        /// <summary>
+        /// Operator (F6, LiveMode finds it by name): ends the current moment now (inscriptions → show, show → Patron,
+        /// COUPEZ → next inscriptions). Never during the Patron's fight, nor during empty inscriptions. Paused: no effect.
+        /// </summary>
+        public void SkipPhase()
+        {
+            if (Phase == LivePhase.Patron || (Phase == LivePhase.Inscriptions && Total == 0)) return;
+            TimeLeft = 0f;
         }
 
         void SetPhase(LivePhase phase, float duration)
@@ -574,7 +622,11 @@ namespace Survivor
             SetPhase(LivePhase.Inscriptions, inscriptionsTime);
             Dangers.Clear();
 
-            // The ones who waited for a free spot come in first (idle candidates make room for them).
+            // The viewers gone (silent the whole round) leave the stage; then the ones who waited for a free spot come in
+            // first (idle candidates make room for them).
+            RetireSilent();
+            PruneWaiting();
+            roundOpenedAt = Time.unscaledTime;
             MakeRoom();
             while (waiting.Count > 0 && Total < maxCandidates)
             {
@@ -583,10 +635,12 @@ namespace Survivor
                 Candidate.Create(viewer, LiveArena.Center);
             }
 
-            // Every candidate fresh, spread over the band (the crowned one gets its +2 levels in ResetForRound).
+            // Every candidate fresh (the crowned one gets its +2 levels in ResetForRound), lined up in the part of the
+            // band the inscriptions menus leave in view; BeginShow spreads them over the whole band.
             int i = 0, count = Total;
+            inscribedAtStart = count;
             foreach (var c in Candidate.All)
-                if (c) c.ResetForRound(LiveArena.HomeSpot(i++, count));
+                if (c) c.ResetForRound(LiveArena.HomeSpot(i++, count, LiveArena.LineupShare));
             Leader = null;
             lastFallen = null;
             RoundFalls = RoundChatRevives = RoundChatHeals = 0;
@@ -594,13 +648,17 @@ namespace Survivor
             patronDpsNow = 0f;
             RefreshBoard();
 
-            Announce($"MANCHE {Round}", UIKit.Gold, "INSCRIPTIONS · ÉCRIS POUR JOUER", 2.5f);
+            Announce($"MANCHE {Round}", UIKit.Gold, JoinByWeapon ? "INSCRIPTIONS · ÉCRIS TON ARME POUR JOUER" : "INSCRIPTIONS · ÉCRIS POUR JOUER", 2.5f);
             Say(PatronLines.Pick(PatronLines.Inscriptions));
         }
 
         void BeginShow()
         {
             SetPhase(LivePhase.Show, showTime);
+            // Off the line-up: everyone walks to their spot on the whole band as the menus go (the names intro shows them).
+            int spot = 0, spots = Total;
+            foreach (var c in Candidate.All)
+                if (c) c.Home = LiveArena.HomeSpot(spot++, spots);
             pending = 0f;
             nextPeak = peakEvery;
             nextAttack = showStrikeEvery;
@@ -727,7 +785,7 @@ namespace Survivor
             int n = 0;
             foreach (var c in Candidate.All)
             {
-                if (!c || c.Viewer == null || c == crowned) continue;
+                if (!c || c.Viewer == null || c == crowned || c.SwitchedThisRound) continue;
                 if (c.SponsorLevels + c.ContractLevels > 3) continue;
                 int f = Array.IndexOf(Candidate.Families, c.WeaponFamily);
                 if (f < 0 || f >= families) continue;
@@ -763,7 +821,10 @@ namespace Survivor
                 float fight = patronTime - TimeLeft;
                 sb.Append(" | patron ").Append(Mathf.RoundToInt(fight)).Append(" s, PV restants ")
                   .Append(Mathf.RoundToInt(Mathf.Max(0f, patronHpAtEnd) * 100f)).Append(" %, debout ")
-                  .Append((standingSeconds / Mathf.Max(1f, fight)).ToString("0.0")).Append(" en moyenne");
+                  .Append((standingSeconds / Mathf.Max(1f, fight)).ToString("0.0")).Append(" en moyenne, boosts x")
+                  .Append((patronDamage > 0f ? patronRawDamage / patronDamage : 1f).ToString("0.00"));
+                var gifts = LiveGifts.Instance;
+                if (gifts) sb.Append(", spectacles ").Append(Mathf.RoundToInt((1f - gifts.PatronShareLeft01) * 25f)).Append(" %");
             }
             else sb.Append(" | perdu pendant le show (").Append(Mathf.RoundToInt(phaseTime)).Append(" s)");
             sb.Append(" | candidats ").Append(Total).Append(" | K.O. ").Append(RoundFalls)
@@ -903,13 +964,15 @@ namespace Survivor
             standingSeconds += standing * dt;
             Feed(AliveTarget(alivePatron), dt); // a thin stream: the Patron is the show now
 
-            // His zone (in the band, never under the HUD nor under TikTok's comments): refreshed, the camera may move.
-            Patron.SetLeash(LiveArena.PatronBounds);
+            // His zone: his whole body in the picture, under the HUD, above TikTok's comments (refreshed: the camera may move).
+            Patron.SetLeash(PatronZone);
 
             if (!patronCalibrated && calibrateStart >= 0f && phaseTime >= calibrateStart)
             {
                 calibrateStanding += standing * dt;
-                if (phaseTime >= calibrateStart + calibrateWindow) CalibratePatron();
+                // A huge burst (gifts, a raid) eats him during his measure: measured sooner, so he still gets a fight.
+                bool early = phaseTime >= calibrateStart + 1.5f && Patron.HealthFraction < 0.7f;
+                if (early || phaseTime >= calibrateStart + calibrateWindow) CalibratePatron();
             }
             UpdateForecast(dt);
 
@@ -936,7 +999,7 @@ namespace Survivor
         /// <summary>
         /// End of the measuring window: the chat's own damage per second on him (boosts divided out) is known, so his
         /// armor is set once: what he has left lasts <see cref="PatronHardness"/> x the time left against that damage
-        /// (1.25 at level 1). Above 1 on purpose: a chat that only watches loses; the likes (boosts, the audimat), the
+        /// (1.2 at level 1). Above 1 on purpose: a chat that only watches loses; the likes (boosts, the audimat), the
         /// comments (comebacks, heals) and the gifts after that decide. Falls slow him down. A small crowd's measure is
         /// noisy (a shotgun's bursts, the adds pulling the fire): blended with what one candidate dealt in the previous
         /// fights. Also teaches the show what a candidate can deal.
@@ -1156,7 +1219,9 @@ namespace Survivor
         /// </summary>
         void SpawnPatron()
         {
-            var data = director ? director.boss : null;
+            // His own body (Konrad Vell in his REGEN exoskeleton, LiveSetArt.patron) when it exists, the solo boss otherwise.
+            var art = LiveSetArt.Load();
+            var data = art && art.patron && art.patron.prefab ? art.patron : director ? director.boss : null;
             if (!data) return;
             int standing = Mathf.Max(1, Standing);
             patronShowDps = Mathf.Max(1f, chatDps > 0f ? chatDps / standing : firstDpsGuess);
@@ -1169,14 +1234,18 @@ namespace Survivor
             PatronOutlook = 99f;
             patronGuards = false;
 
-            var zone = LiveArena.PatronBounds;
+            // Where he lands: in the zone that keeps his whole body in the picture (his size from the last measure, or
+            // the model's), a little above its middle.
+            var zone = PatronZone;
             Vector3 at = new(zone.center.x, 0f, Mathf.Lerp(zone.yMin, zone.yMax, 0.6f));
             Patron = Spawn(data, at, health / Mathf.Max(1f, data.maxHealth), EnemyDamage * PatronCrowdDamage, false, true);
             if (!Patron) return;
             // Twenty candidates hit him every frame: with the white hit flash he was a white blob. His wind-ups still glow.
             Patron.HitFlash = false;
             Patron.SetLiveBody(patronScale, patronHitScale, patronSpeed);
-            Patron.SetLeash(zone);
+            Patron.SetLiveLook(PatronLook(Patron.BodyMaterial), patronWindupLook);
+            MeasurePatronBody();
+            Patron.SetLeash(PatronZone);
 
             // The drop: untouchable while falling (Enemy.UpdateDrop: 45 m/s²), planted a moment after the landing.
             float fall = Mathf.Sqrt(2f * Mathf.Max(1f, patronDropHeight) / 45f);
@@ -1195,6 +1264,80 @@ namespace Survivor
             float damage = 25f * EnemyDamage;
             Schedule(fall, () => Landed(at, radius, damage));
         }
+
+        /// <summary>
+        /// The Patron's body as the camera must keep it (meters): its reach around his feet and its height. Measured on his
+        /// model at every landing (<see cref="MeasurePatronBody"/>); until then the model's known size x <see cref="patronScale"/>.
+        /// </summary>
+        public float PatronBodyRadius => patronBodyRadius > 0f ? patronBodyRadius : 1.15f * patronScale;
+        public float PatronBodyHeight => patronBodyHeight > 0f ? patronBodyHeight : 3.1f * patronScale;
+        float patronBodyRadius, patronBodyHeight;
+        /// <summary>Candidates in the arena when these inscriptions opened (0 = empty: the first join gets <see cref="firstJoinWindow"/>).</summary>
+        int inscribedAtStart = -1;
+
+        /// <summary>Ground rectangle his feet keep to: his whole body in the picture, under the HUD (LiveArena.PatronZone).</summary>
+        public Rect PatronZone => LiveArena.PatronZone(PatronBodyRadius, PatronBodyHeight);
+
+        /// <summary>
+        /// His size once enlarged (Enemy.SetLiveBody), from his renderers' bounds, before the drop lifts his model: the
+        /// widest of his width and depth (arms, shoulder plates, pack, gauntlet: he turns) with a margin for the charge's
+        /// lean, and the top of his pack. A measure out of reason keeps the model's known size.
+        /// </summary>
+        void MeasurePatronBody()
+        {
+            patronBodyRadius = patronBodyHeight = 0f;
+            if (!Patron) return;
+            var visual = Patron.transform.Find("Visual");
+            var renderers = (visual ? visual : Patron.transform).GetComponentsInChildren<Renderer>();
+            bool any = false;
+            Bounds b = default;
+            foreach (var r in renderers)
+            {
+                if (!(r is SkinnedMeshRenderer) && !(r is MeshRenderer)) continue;
+                if (!any) b = r.bounds;
+                else b.Encapsulate(r.bounds);
+                any = true;
+            }
+            if (!any) return;
+            Vector3 p = Patron.transform.position;
+            float radius = 1.1f * Mathf.Max(b.extents.x + Mathf.Abs(b.center.x - p.x), b.extents.z + Mathf.Abs(b.center.z - p.z));
+            float height = b.max.y - p.y;
+            float scale = Mathf.Max(0.1f, patronScale);
+            if (height < 1.5f * scale || height > 6f * scale || radius < 0.4f * scale || radius > 3f * scale) return;
+            patronBodyRadius = radius;
+            patronBodyHeight = height;
+        }
+
+        Material patronLook, patronWindupLook;
+
+        /// <summary>
+        /// The Patron as the top-down camera must read him (owner, 28/11: "une masse sombre avec une boîte blanche"): his
+        /// own palette material with a gold rim and a gold outline (the show's color: the boss, the money), more light on
+        /// what faces up (head, shoulder plates) and a little more ambient so the midnight-blue suit reads blue, not black.
+        /// The cyan REGEN lights are the palette's own emission. Built once from his material (null: none to build from).
+        /// </summary>
+        Material PatronLook(Material source)
+        {
+            if (patronLook) return patronLook;
+            if (!source || !source.HasProperty("_Glow")) return null;
+            patronLook = new Material(source) { name = "Patron Live Look (runtime)" };
+            patronLook.SetColor("_Glow", PatronRimGold);
+            patronLook.SetFloat("_GlowRim", 1f);
+            // 0.5 / 1.35 blew the white shoulder plates out (capture 28/11).
+            if (patronLook.HasProperty("_TopLight")) patronLook.SetFloat("_TopLight", 0.35f);
+            if (patronLook.HasProperty("_Ambient")) patronLook.SetFloat("_Ambient", 1.2f);
+            if (patronLook.HasProperty("_OutlineWidth")) patronLook.SetFloat("_OutlineWidth", 2.4f);
+            if (patronLook.HasProperty("_EmissionStrength")) patronLook.SetFloat("_EmissionStrength", 1.3f);
+            // His wind-ups (14 % of his fight, measured): the elites' amber over his whole body made him an orange blob, and
+            // amber is the infection's color (16.1). A warmer gold wash instead; the last third stays the white flash.
+            patronWindupLook = new Material(patronLook) { name = "Patron Live Windup (runtime)" };
+            patronWindupLook.SetColor("_Glow", PatronRimGold * 0.55f);
+            patronWindupLook.SetFloat("_GlowRim", 0.35f);
+            return patronLook;
+        }
+
+        /// <summary>The rim and outline of the Patron: the show's gold (#F6C445), in linear light, not the elites' amber.</summary>
+        static readonly Color PatronRimGold = new(0.85f, 0.58f, 0.12f, 1f);
 
         /// <summary>The landing: a gold shockwave, the crowd shoved back, whoever stood under him hurt.</summary>
         void Landed(Vector3 at, float radius, float damage)
@@ -1441,6 +1584,8 @@ namespace Survivor
 
         void OnJoined(LiveViewer viewer)
         {
+            joinedViewer = viewer;
+            joinedFrame = Time.frameCount;
             if (Total >= maxCandidates)
             {
                 Enqueue(viewer);
@@ -1450,6 +1595,7 @@ namespace Survivor
             var c = Candidate.Create(viewer, home);
             c.ResetForRound(home);
             var fx = GameFX.Instance;
+            using var arrival = LiveClarity.Major(); // "I'm in": the viewer must see where they landed
             if (fx)
             {
                 fx.Flash(home + Vector3.up, 1f, Cyan, 0.15f);
@@ -1462,9 +1608,11 @@ namespace Survivor
         {
             Vector3 best = LiveArena.Center;
             float bestSqr = -1f;
+            // During the inscriptions the menus cover the band's upper part: a newcomer lands where they can see themselves.
+            bool lineup = Phase == LivePhase.Inscriptions;
             for (int tries = 0; tries < 12; tries++)
             {
-                Vector3 p = LiveArena.RandomPoint(0.8f);
+                Vector3 p = lineup ? LiveArena.RandomPoint(0.8f, LiveArena.LineupShare) : LiveArena.RandomPoint(0.8f);
                 float min = float.MaxValue;
                 foreach (var c in Candidate.All)
                     if (c) min = Mathf.Min(min, (c.Home - p).sqrMagnitude);
@@ -1485,12 +1633,15 @@ namespace Survivor
         /// </summary>
         void OnCommented(LiveViewer viewer, string text)
         {
-            string family = Candidate.ParseFamily(text);
+            // The message that signed the viewer up names their weapon anywhere in it ("je prends la pompe"); later
+            // ones change it when they start with it or are short ("pompe", "go machette") (version 8, ModeLive.md 20).
+            bool signingUp = viewer == joinedViewer && Time.frameCount == joinedFrame;
+            string family = signingUp || !viewer.playing ? Candidate.FindFamily(text) : Candidate.AskedFamily(text);
             var c = Candidate.Of(viewer);
             if (!c)
             {
                 // Waiting for a spot: the choice waits in the profile, the candidate will be born with it.
-                if (family != null) LiveProfiles.Get(viewer).weapon = family;
+                if (family != null && viewer.playing) LiveProfiles.Get(viewer).weapon = family;
                 return;
             }
             if (Fighting && c.ChatAction(AllDown) == Candidate.ChatEffect.Healed) RoundChatHeals++;
@@ -1499,10 +1650,17 @@ namespace Survivor
                 c.Ping(text);
                 return;
             }
-            c.ChooseWeapon(family);
+            var change = c.ChooseWeapon(family);
             string title = Candidate.FamilyTitle(family);
-            c.Ping(c.WeaponFamily == family ? $"{title} !" : $"{title} · manche suivante");
+            c.Ping(change == Candidate.WeaponChange.Later ? $"{title} dans {Mathf.CeilToInt(c.WeaponSwitchIn)} s" : $"{title} !");
+            WeaponChosen?.Invoke(c, change);
         }
+
+        /// <summary>A viewer named a weapon: their candidate took it now, waits for it, or already had it (LiveRivalry reads it).</summary>
+        public event Action<Candidate, Candidate.WeaponChange> WeaponChosen;
+        /// <summary>The viewer whose comment just made them join, and that frame: that first message names the weapon.</summary>
+        LiveViewer joinedViewer;
+        int joinedFrame = -1;
 
         void OnFell(Candidate c)
         {
@@ -1560,11 +1718,14 @@ namespace Survivor
                 c.LivePatronDamage += amount;
                 if (Phase == LivePhase.Patron)
                 {
-                    patronDamage += amount / boost;
-                    patronRawDamage += amount;
+                    // Before his armor: the next Patron's first health guess learns what the chat really deals, not what
+                    // got through this one's armor (that shrank the guess round after round until a boosted chat killed
+                    // him during his measure).
+                    float bare = amount / Mathf.Max(0.01f, e.DamageTakenMult);
+                    patronDamage += bare / boost;
+                    patronRawDamage += bare;
                     if (!patronCalibrated && calibrateStart >= 0f && phaseTime >= calibrateStart)
                     {
-                        float bare = amount / Mathf.Max(0.01f, e.DamageTakenMult);
                         calibrateRaw += bare / boost;
                         calibrateBoosted += bare;
                     }
@@ -1649,6 +1810,50 @@ namespace Survivor
         /// <see cref="idleSeconds"/> give their spot to the ones waiting (never to someone of a lower priority, never the
         /// crowned one). Their next comment brings them back.
         /// </summary>
+        /// <summary>Time.unscaledTime the round just played opened its inscriptions (-1 = no round played yet).</summary>
+        float roundOpenedAt = -1f;
+
+        /// <summary>
+        /// TikTok sends no "left the live": a candidate whose viewer did nothing at all (comment, like, gift, opening the
+        /// live) since the round just played opened is taken off, room or not. The keyboard simulator's viewers stay.
+        /// Their next comment brings them back (any message: they played once).
+        /// </summary>
+        void RetireSilent()
+        {
+            if (!retireSilentAfterRound || roundOpenedAt < 0f) return;
+            retireScratch.Clear();
+            foreach (var c in Candidate.All)
+                if (c && c.Viewer != null && c.Viewer.platform != "sim" && c.Viewer.lastSeen < roundOpenedAt)
+                    retireScratch.Add(c);
+            foreach (var c in retireScratch)
+            {
+                Debug.Log($"[SURVIS] {c.Viewer.name} n'a rien fait de la manche : son perso quitte le plateau.");
+                c.Viewer.playing = false;
+                c.Retire();
+            }
+            retireScratch.Clear();
+        }
+
+        readonly List<Candidate> retireScratch = new();
+
+        /// <summary>
+        /// Same rule for the waiting line: a viewer who did nothing since the round just played opened has most likely
+        /// left the live. Without this, after hours of a busy live the line fills with ghosts who get a spot (and push out
+        /// quiet real players in MakeRoom) for a whole round each. Their next comment puts them back in line.
+        /// </summary>
+        void PruneWaiting()
+        {
+            if (!retireSilentAfterRound || roundOpenedAt < 0f) return;
+            for (int i = waiting.Count - 1; i >= 0; i--)
+            {
+                var v = waiting[i];
+                if (v == null) { waiting.RemoveAt(i); continue; }
+                if (v.platform == "sim" || v.lastSeen >= roundOpenedAt) continue;
+                v.playing = false;
+                waiting.RemoveAt(i);
+            }
+        }
+
         void MakeRoom()
         {
             int free = Mathf.Max(0, maxCandidates - Total);
@@ -1720,6 +1925,9 @@ namespace Survivor
         {
             if (scheduled.Count == 0) return;
             float now = Time.time;
+            // What the show schedules is the Patron's side (landings, drone blasts, strafes, drops): danger, drawn in
+            // full whatever the crowd (LiveClarity).
+            using var danger = LiveClarity.Major();
             for (int i = scheduled.Count - 1; i >= 0; i--)
             {
                 if (i >= scheduled.Count || scheduled[i].at > now) continue;
